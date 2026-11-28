@@ -1,70 +1,63 @@
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { currentUser } from '@/auth';
-import { getPlan, payDaysOf, totalsOf } from '@/lib/plan';
-import { byDayOf, categoryOrder, getEntries, spentOf, usageByCategory } from '@/lib/entries';
-import { getMethods, getVisibleCategories } from '@/lib/categories';
-import { daysInMonth, firstDow, MONTH_COOKIE, pickYm, today } from '@/lib/month';
-import { CalendarScreen } from '@/components/CalendarScreen';
+import { getPlan, plansByDayOf, totalsOf } from '@/lib/plan';
+import { categoryStatsFrom, getEntries, searchEntries, spentOf } from '@/lib/entries';
+import { MONTH_COOKIE, pickYm, today } from '@/lib/month';
+import { LogScreen, type CategoryChip } from '@/components/wallet/LogScreen';
 
 export const dynamic = 'force-dynamic';
 
-export default async function LogPage({ searchParams }: { searchParams: Promise<{ m?: string }> }) {
+/** 검색어 길이. searchEntries도 같은 길이에서 자른다 */
+const Q_MAX = 40;
+
+export default async function LogPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ m?: string; q?: string | string[] }>;
+}) {
   // 허용 목록에 있는지 요청마다 확인한다. 목록에서 빠지면 다음 요청부터 막힌다
   if (!(await currentUser())) redirect('/login');
 
   const t = today();
-  const { m } = await searchParams;
+  const { m, q: rawQ } = await searchParams;
   // 월은 화면 전체가 공유한다. URL이 우선이고, 없으면 쿠키다
   const ym = pickYm(m, (await cookies()).get(MONTH_COOKIE)?.value);
+  // 검색은 모든 달에서 찾는다. 검색 결과가 뒤로 가기로 돌아와야 하므로 `?q=`는 URL에 남는다
+  const q = (typeof rawQ === 'string' ? rawQ : '').trim().slice(0, Q_MAX);
 
-  const [groups, entries, categories, methods, order, usage] = await Promise.all([
+  const [groups, entries, results] = await Promise.all([
     getPlan(ym),
     getEntries(ym),
-    getVisibleCategories(),
-    getMethods(),
-    categoryOrder(),
-    usageByCategory(ym),
+    q ? searchEntries(q) : Promise.resolve(null),
   ]);
 
-  const totals = totalsOf(groups);
-  // 새 기록의 기본 지급 수단은 계획의 유동 예산 그룹이 쓰는 것이다.
-  // 유동 80만이 수협에서 나가기로 되어 있으면 기록도 거기서 시작한다
-  const variable = groups.find((g) => g.isVariable);
-  const defaultMethodId = methods.find((m) => m.name === variable?.method)?.id ?? null;
+  const { budget } = totalsOf(groups);
 
-  // 날짜별 계획 결제 - 날짜를 탭하면 기록과 함께 보인다
-  const plansByDay: Record<number, { name: string; method: string | null; amount: number }[]> = {};
-  for (const g of groups) {
-    if (g.kind === 'income') continue;
-    for (const it of g.items) {
-      if (!it.payDay) continue;
-      (plansByDay[it.payDay] ??= []).push({
-        name: it.name ?? g.name,
-        method: g.method,
-        amount: it.amount,
-      });
-    }
-  }
+  // 카테고리 칩 = 그 달 합계 겸 필터. 숨긴 카테고리의 지난 기록도 제 이름으로 센다 -
+  // 이름과 색은 기록 행에 함께 실려 온다
+  const meta = new Map(entries.map((e) => [e.category_id, e]));
+  const chips: CategoryChip[] = [...categoryStatsFrom(entries)]
+    .map(([id, s]) => ({
+      id,
+      name: meta.get(id)?.category_name ?? '',
+      hue: meta.get(id)?.category_hue ?? null,
+      total: s.total,
+      count: s.count,
+    }))
+    .sort((a, b) => b.total - a.total || a.id - b.id);
 
   return (
-    <CalendarScreen
+    <LogScreen
       ym={ym}
-      isThisMonth={ym === t.ym}
-      todayDay={t.d}
-      daysInMonth={daysInMonth(ym)}
-      firstDow={firstDow(ym)}
-      budget={totals.budget}
+      todayYmd={t.ymd}
+      budget={budget}
       spent={spentOf(entries)}
-      byDay={Object.fromEntries(byDayOf(entries))}
-      payDays={[...payDaysOf(groups)]}
       entries={entries}
-      plansByDay={plansByDay}
-      categories={categories}
-      methods={methods}
-      defaultMethodId={defaultMethodId}
-      order={order}
-      usage={Object.fromEntries(usage)}
+      chips={chips}
+      plansByDay={plansByDayOf(groups, ym)}
+      q={q}
+      results={results}
     />
   );
 }

@@ -1,0 +1,201 @@
+/* ══════════════════════════════════════════════════════════
+   토큰과 기본 리셋 - "조용한 계기판"
+
+   숫자가 주인공이고 나머지는 물러선다. 회색 캔버스 위 흰 카드로 묶는다 -
+   묶음은 흰 카드, 회색은 바닥이다.
+
+   상태색은 둘뿐이다. 연두 = 조작·정상, 빨강 = 지출·초과.
+   식별색(카테고리 8색, 사람색, 계획 그룹 점)은 채도를 낮춰 작은 배지·점 안에서만 쓴다.
+   초록 계열 식별색은 없다 - 연두가 조작색이라 무엇이 버튼인지 흐려진다.
+
+   토큰은 여기 한 곳에만 둔다. 화면 CSS는 변수만 읽는다.
+   ══════════════════════════════════════════════════════════ */
+
+:root {
+  color-scheme: light; /* 기기가 다크 모드여도 이 화면은 밝게 나온다 */
+
+  /* 면 */
+  --canvas: #f3f4f6;
+  --surface: #ffffff;
+  --surface-2: #f7f8fa;
+  --surface-press: #eceef1;
+  --line: #e6e8ec;
+
+  /* 글자. --ink-4는 장식 전용이다(자리표시자, 축선, 비활성 글자). 의미 있는 글자에 쓰지 않는다 */
+  --ink: #111418;
+  --ink-2: #3d4450;
+  --ink-3: #5e6673;
+  --ink-4: #9aa1ac;
+
+  /* 조작 - 연두. 위에 얹는 글자는 잉크다 */
+  --accent: #9be01f;
+  --accent-press: #86c716;
+  --accent-soft: #eef9d9;
+  --accent-ink: #3a7400; /* 흰 바탕 위 연두 글자·아이콘·포커스 링 */
+
+  /* 지출·초과 */
+  --neg: #c8303c;
+  --neg-soft: #fdedee;
+  --scrim: rgba(17, 20, 24, 0.4);
+
+  /* 계획 그룹 점. DB의 `rail`이 이름을 가리킨다 - 이름을 바꾸지 않는다 */
+  --r-income: #9aa5b1;
+  --r-debt: #c98ba0;
+  --r-fixed: #d09fae;
+  --r-cash: #d3a094;
+  --r-save: #a79dcb;
+  --r-allow: #dba5a5;
+  --r-var: #86b98f;
+
+  /* 카테고리 식별색. 카테고리 id로 고른다(id % 8). 기타는 언제나 c6 */
+  --c0-bg: #fce8e4;
+  --c0-fg: #a8402b;
+  --c1-bg: #fff0d9;
+  --c1-fg: #8f5400;
+  --c2-bg: #e3eeff;
+  --c2-fg: #2a5ba0;
+  --c3-bg: #ddf3f3;
+  --c3-fg: #146b74;
+  --c4-bg: #eee9fe;
+  --c4-fg: #5641a8;
+  --c5-bg: #fce6f1;
+  --c5-fg: #9c2d69;
+  --c6-bg: #eef0f3;
+  --c6-fg: #4a5260;
+  --c7-bg: #fbf3c8;
+  --c7-fg: #715c00;
+
+  /* 글꼴. 내려받을 웹폰트가 0바이트다 - iOS에서 ui-rounded가 SF Pro Rounded로 나온다 */
+  --font-ui:
+    -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Pretendard Variable', Pretendard,
+    system-ui, sans-serif;
+  --font-num:
+    ui-rounded, 'SF Pro Rounded', -apple-system, 'Apple SD Gothic Neo', system-ui, sans-serif;
+
+  /* 간격 */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-7: 32px;
+  --sp-8: 40px;
+  --gutter: 16px;
+  --card-pad: 16px;
+  --gap-section: 24px;
+  --gap-list: 8px;
+
+  /* 모서리 */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 24px;
+  --r-pill: 999px;
+
+  /* 그림자 */
+  --e-1: 0 1px 2px rgba(17, 20, 24, 0.05);
+  --e-2: 0 -8px 32px rgba(17, 20, 24, 0.14);
+  --e-3: 0 8px 24px rgba(17, 20, 24, 0.2);
+
+  /* 크기 */
+  --tap: 44px;
+  --topbar-h: 56px;
+  --nav-h: calc(64px + env(safe-area-inset-bottom));
+  --page-max: 460px;
+
+  /* 움직임 */
+  --dur-press: 100ms;
+  --dur-fade: 180ms;
+  --ease-in: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.4, 0, 1, 1);
+  --dur-sheet-in: 320ms;
+  --dur-sheet-out: 220ms;
+  --dur-flash: 900ms;
+}
+
+* {
+  box-sizing: border-box;
+}
+/* display를 지정한 요소에는 hidden 속성이 먹지 않는다. 강제로 이긴다 */
+[hidden] {
+  display: none !important;
+}
+html {
+  -webkit-text-size-adjust: 100%;
+  /* 화면마다 높이가 달라 스크롤바가 생기고 사라지면 가운데 정렬이 좌우로 밀린다 */
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
+  /* 상단 바 아래로 스크롤해 들어가는 것들(목록 머리)이 바에 가리지 않게 */
+  scroll-padding-top: var(--topbar-h);
+}
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  letter-spacing: -0.02em;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+button {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+}
+/* 입력칸은 16px 이상이다. 그보다 작으면 iOS가 포커스 때 화면을 확대한다 -
+   그걸 막으려고 maximumScale을 걸면 핀치 확대까지 막힌다 */
+input,
+select,
+textarea {
+  font: inherit;
+  font-size: max(16px, 1em);
+  letter-spacing: inherit;
+  color: inherit;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
+/* 숫자 - 금액·날짜·회차. 같은 줄의 한글(만, 원, 일)은 UI 글꼴로 떨어진다 */
+.num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.neg {
+  color: var(--neg);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

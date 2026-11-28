@@ -37,7 +37,8 @@ const METHOD = {
   삼성카드: '삼성카드',
 };
 
-const CAFE = /커피|카페|아메리카노|스타벅스|투썸|이디야|빽다방|디저트|빵|케이크|아이스크림|과자|간식|베이커리|편의점|씨유|GS25|세븐/;
+const CAFE =
+  /커피|카페|아메리카노|스타벅스|투썸|이디야|빽다방|디저트|빵|케이크|아이스크림|과자|간식|베이커리|편의점|씨유|GS25|세븐/;
 const SHOP = /쿠팡|장보기|마트|이마트|홈플|코스트코|마켓컬리|트레이더/;
 
 function classify(kind, content, memo) {
@@ -138,11 +139,23 @@ for (const p of parsed) {
 }
 
 console.log(`읽음 ${raw.length}줄 → 넣을 지출 ${parsed.length}건`);
-console.log(`건너뜀: 수입 ${skipped.수입} · 금액없음 ${skipped.금액없음} · 날짜없음 ${skipped.날짜없음}`);
-console.log('카테고리별:', Object.entries(byCat).map(([k, v]) => `${k} ${v}`).join(' · '));
+console.log(
+  `건너뜀: 수입 ${skipped.수입} · 금액없음 ${skipped.금액없음} · 날짜없음 ${skipped.날짜없음}`,
+);
+console.log(
+  '카테고리별:',
+  Object.entries(byCat)
+    .map(([k, v]) => `${k} ${v}`)
+    .join(' · '),
+);
 const byMethod = {};
 for (const x of parsed) byMethod[x.method ?? '없음'] = (byMethod[x.method ?? '없음'] ?? 0) + 1;
-console.log('지급 수단별:', Object.entries(byMethod).map(([k, v]) => `${k} ${v}`).join(' · '));
+console.log(
+  '지급 수단별:',
+  Object.entries(byMethod)
+    .map(([k, v]) => `${k} ${v}`)
+    .join(' · '),
+);
 const months = Object.keys(byMonth).sort();
 console.log(`기간 ${months[0]} ~ ${months.at(-1)} (${months.length}개월)`);
 
@@ -154,37 +167,67 @@ if (DRY) {
 const conn = await mysql.createConnection({ uri: process.env.DATABASE_URL, timezone: 'Z' });
 await conn.query("SET time_zone = '+00:00'");
 
-// 원본에만 있던 카테고리를 만든다('기타'는 항상 마지막에 둔다)
-const needed = [...new Set(parsed.map((p) => p.cat))];
-for (const name of needed) {
-  await conn.query(
-    `INSERT INTO category (book_id, name, sort_order)
+// 지우고 다시 넣는 사이에 실패하면 옮겨온 기록 일부가 사라진 채로 남는다. 통째로 한다
+let n = 0;
+await conn.beginTransaction();
+try {
+  // 원본에만 있던 카테고리를 만든다('기타'는 항상 마지막에 둔다)
+  const needed = [...new Set(parsed.map((p) => p.cat))];
+  for (const name of needed) {
+    await conn.query(
+      `INSERT INTO category (book_id, name, sort_order)
      SELECT 1, ?, COALESCE(MAX(sort_order), 0) + 10 FROM category WHERE book_id = 1 AND is_fallback = 0
       ON DUPLICATE KEY UPDATE name = name`,
-    [name],
+      [name],
+    );
+  }
+  // 새로 만든 카테고리는 hue 기본값 6('기타'의 회색)을 받는다. 보이는 것들이 안 쓰는 가장 작은
+  // 색으로 바꾼다 - lib/writes.ts의 nextHue와 같은 규칙이다(이 스크립트는 .mjs라 가져올 수 없다)
+  const [hueRows] = await conn.query(
+    `SELECT id, hue FROM category
+      WHERE book_id = 1 AND is_fallback = 0 AND hidden_at IS NULL ORDER BY sort_order, id FOR UPDATE`,
   );
-}
-const [cats] = await conn.query('SELECT id, name FROM category WHERE book_id = 1');
-const catId = new Map(cats.map((c) => [c.name, c.id]));
-const [methods] = await conn.query('SELECT id, name FROM method WHERE book_id = 1');
-const methodId = new Map(methods.map((m) => [m.name, m.id]));
+  const usedHues = hueRows.filter((r) => r.hue !== 6).map((r) => r.hue);
+  for (const r of hueRows.filter((x) => x.hue === 6)) {
+    const count = (h) => usedHues.filter((u) => u === h).length;
+    const hue = [0, 1, 2, 3, 4, 5, 7].reduce((best, h) => (count(h) < count(best) ? h : best), 0);
+    usedHues.push(hue);
+    await conn.query('UPDATE category SET hue = ? WHERE id = ?', [hue, r.id]);
+  }
 
-// 다시 돌려도 같은 결과여야 한다. 같은 출처의 이전 임포트를 먼저 지운다
-const [del] = await conn.query("DELETE FROM entry WHERE book_id = 1 AND created_by = 'import'");
-if (del.affectedRows) console.log(`\n이전 임포트 ${del.affectedRows}건 지움`);
+  const [cats] = await conn.query('SELECT id, name FROM category WHERE book_id = 1');
+  const catId = new Map(cats.map((c) => [c.name, c.id]));
+  const [methods] = await conn.query('SELECT id, name FROM method WHERE book_id = 1');
+  const methodId = new Map(methods.map((m) => [m.name, m.id]));
 
-let n = 0;
-for (const p of parsed) {
-  await conn.query(
-    `INSERT INTO entry (book_id, category_id, method_id, amount, occurred_on, memo, created_by)
+  // 다시 돌려도 같은 결과여야 한다. 같은 출처의 이전 임포트를 먼저 지운다
+  const [del] = await conn.query("DELETE FROM entry WHERE book_id = 1 AND created_by = 'import'");
+  if (del.affectedRows) console.log(`\n이전 임포트 ${del.affectedRows}건 지움`);
+
+  for (const p of parsed) {
+    await conn.query(
+      `INSERT INTO entry (book_id, category_id, method_id, amount, occurred_on, memo, created_by)
      VALUES (1, ?, ?, ?, ?, ?, 'import')`,
-    [catId.get(p.cat), p.method ? (methodId.get(p.method) ?? null) : null, p.amount, p.ymd, p.memo],
-  );
-  n++;
+      [
+        catId.get(p.cat),
+        p.method ? (methodId.get(p.method) ?? null) : null,
+        p.amount,
+        p.ymd,
+        p.memo,
+      ],
+    );
+    n++;
+  }
+
+  await conn.commit();
+} catch (err) {
+  await conn.rollback();
+  await conn.end();
+  throw err;
 }
 
 const [[sum]] = await conn.query(
-  "SELECT COUNT(*) AS n, SUM(amount) AS s FROM entry WHERE book_id = 1 AND deleted_at IS NULL",
+  'SELECT COUNT(*) AS n, SUM(amount) AS s FROM entry WHERE book_id = 1 AND deleted_at IS NULL',
 );
 console.log(`\n넣음 ${n}건. entry 전체 ${sum.n}건 · ${Number(sum.s).toLocaleString()}원`);
 
@@ -195,7 +238,9 @@ const [recent] = await conn.query(
 );
 console.log('최근 6개월:');
 for (const r of recent) {
-  console.log(`  ${r.ym}  ${String(r.n).padStart(3)}건  ${Number(r.s).toLocaleString().padStart(11)}원`);
+  console.log(
+    `  ${r.ym}  ${String(r.n).padStart(3)}건  ${Number(r.s).toLocaleString().padStart(11)}원`,
+  );
 }
 
 await conn.end();

@@ -1,6 +1,13 @@
 import { NextResponse } from 'next/server';
 import { currentUser } from '@/auth';
-import { googleRedirectUri, siteUrl } from '@/lib/google';
+import {
+  GOOGLE_STATE_COOKIE,
+  GOOGLE_STATE_MAX_AGE,
+  GOOGLE_STATE_PATH,
+  googleRedirectUri,
+  newGoogleState,
+  siteUrl,
+} from '@/lib/google';
 
 /**
  * 구글 동의 화면으로 보낸다.
@@ -24,6 +31,18 @@ export async function GET() {
   // 이미 동의한 계정을 다시 연결할 때도 refresh token을 다시 받으려면 필요하다.
   // 없으면 두 번째 연결에서 조용히 자격 없이 저장된다
   url.searchParams.set('prompt', 'consent');
+  // 돌아올 때 이 값이 같아야 받는다(lib/google.ts의 GOOGLE_STATE_COOKIE)
+  const state = newGoogleState();
+  url.searchParams.set('state', state);
 
-  return NextResponse.redirect(url);
+  const res = NextResponse.redirect(url);
+  res.cookies.set(GOOGLE_STATE_COOKIE, state, {
+    httpOnly: true,
+    sameSite: 'lax',
+    // request.url은 CloudFront 뒤에서 http로 보인다. 바깥 주소(AUTH_URL)로 판단한다
+    secure: siteUrl('/').startsWith('https:'),
+    maxAge: GOOGLE_STATE_MAX_AGE,
+    path: GOOGLE_STATE_PATH,
+  });
+  return res;
 }

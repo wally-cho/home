@@ -12,6 +12,8 @@ export interface CategoryRow {
   id: number;
   name: string;
   sort_order: number;
+  /** 색 번호 0~7. '기타'는 늘 6. 저장된 값이라 이름·순서를 바꿔도 그대로다 */
+  hue: number;
   is_fallback: 0 | 1;
   hidden_at: Date | null;
 }
@@ -49,18 +51,18 @@ export interface PlanRow {
   item_name: string | null;
   base_amount: number;
   amount: number;
+  /** 예외를 뺀 그 달의 금액: 그 달까지의 최신 변경값 > 최초 금액 */
+  regular_amount: number;
   overridden: 0 | 1;
   skipped: 0 | 1;
   pay_day: number | null;
   start_ym: string | null;
   end_ym: string | null;
   memo: string | null;
-  item_memo: string | null;
   accrues: 0 | 1;
   loan_id: number | null;
-  loan_name: string | null;
   loan_suggestion: number | null;
-  item_method: string | null;
+  /** 그룹의 지급 수단 */
   method_id: number | null;
 }
 
@@ -71,6 +73,8 @@ export interface EntryRow {
   memo: string | null;
   category_id: number;
   category_name: string;
+  /** 카테고리 색 번호(0~7). 숨긴 카테고리의 기록도 제 색으로 칠할 수 있게 함께 읽는다. getEntries·searchEntries는 늘 채운다 - 선택인 것은 손으로 만든 행(테스트 픽스처) 때문이다 */
+  category_hue?: number;
   method_id: number | null;
   method_name: string | null;
 }
@@ -81,6 +85,8 @@ export interface PlanItem {
   name: string | null;
   amount: number;
   baseAmount: number;
+  /** '이 달만' 예외와 건너뛰기를 뺀 평소 금액. 예외가 없으면 amount와 같다 */
+  regularAmount: number;
   overridden: boolean;
   skipped: boolean;
   payDay: number | null;
@@ -91,7 +97,6 @@ export interface PlanItem {
   accrued: number;
   loanId: number | null;
   loanSuggestion: number | null;
-  methodId: number | null;
 }
 
 export interface PlanGroup {

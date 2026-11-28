@@ -24,11 +24,11 @@ export function SpendChart({
   lastDay: number;
 }) {
   const W = 320;
-  const H = 116;
+  const H = 120;
   const PL = 6;
   const PR = 34;
   const PT = 12;
-  const PB = 16;
+  const PB = 18;
 
   const pts: { d: number; v: number }[] = [];
   let run = 0;
@@ -44,17 +44,22 @@ export function SpendChart({
   const base = Y(0);
   const ticks = [...new Set([1, 10, 20, daysInMonth])].filter((d) => d <= daysInMonth);
 
-  if (pts.length < 2) {
+  // 기록이 두 날 미만이면 곡선 없이 예산선과 균등선만. 안내 문구를 두지 않는다
+  const recorded = [...byDay.entries()].filter(([d, v]) => d <= lastDay && v > 0).length;
+  if (pts.length < 2 || recorded < 2) {
     return (
       <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="이번 달 일별 누적 지출">
         <line className="grid-l" x1={PL} y1={base} x2={W - PR} y2={base} />
         <line className="budget-l" x1={PL} y1={Y(b)} x2={W - PR} y2={Y(b)} />
-        <text x={W - PR + 4} y={Y(b) + 3}>
+        <line className="pace-l" x1={X(1)} y1={base} x2={X(daysInMonth)} y2={Y(b)} />
+        <text x={W - PR + 7} y={Y(b) + 4}>
           예산 {man(budget)}
         </text>
-        <text x={PL} y={base + 12}>
-          기록이 모이면 곡선이 그려집니다
-        </text>
+        {ticks.map((d) => (
+          <text key={d} x={X(d)} y={H - 2} textAnchor="middle">
+            {d}
+          </text>
+        ))}
       </svg>
     );
   }
@@ -88,7 +93,7 @@ export function SpendChart({
       <line className="grid-l" x1={PL} y1={base} x2={W - PR} y2={base} />
       <line className="pace-l" x1={X(1)} y1={base} x2={X(daysInMonth)} y2={Y(b)} />
       <line className="budget-l" x1={PL} y1={Y(b)} x2={W - PR} y2={Y(b)} />
-      <text x={W - PR + 4} y={Y(b) + 3}>
+      <text x={W - PR + 7} y={Y(b) + 4}>
         예산 {man(budget)}
       </text>
 
@@ -112,10 +117,10 @@ export function SpendChart({
       )}
 
       {/* 값은 화면 위쪽 큰 숫자가 말한다. 여기서는 어디까지 왔는지만 찍는다 */}
-      <circle className={'dot' + (isOver ? ' over' : '')} cx={X(last.d)} cy={Y(last.v)} r={3.6} />
+      <circle className={'dot' + (isOver ? ' over' : '')} cx={X(last.d)} cy={Y(last.v)} r={4} />
 
       {ticks.map((d) => (
-        <text key={d} x={X(d)} y={H - 3} textAnchor="middle">
+        <text key={d} x={X(d)} y={H - 2} textAnchor="middle">
           {d}
         </text>
       ))}

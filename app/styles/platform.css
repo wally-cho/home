@@ -1,0 +1,397 @@
+/* ══════════════════════════════════════════════════════════
+   플랫폼 - 허브, 영역 스위치, 빠른 실행 줄, 서비스 설정, 워드마크·영역 타일
+   (components/shell, components/platform). 영역 화면의 CSS는 각자의 파일에 둔다.
+   ══════════════════════════════════════════════════════════ */
+
+:root {
+  /* 영역 식별색. 카테고리 색과 같은 8색 표를 이름만 바꿔 쓴다 - 새 팔레트를 만들지 않는다.
+     허브 카드와 스위치 타일의 아이콘 바탕에만 쓴다 */
+  --a0-bg: var(--c0-bg);
+  --a0-fg: var(--c0-fg);
+  --a1-bg: var(--c1-bg);
+  --a1-fg: var(--c1-fg);
+  --a2-bg: var(--c2-bg);
+  --a2-fg: var(--c2-fg);
+  --a3-bg: var(--c3-bg);
+  --a3-fg: var(--c3-fg);
+  --a4-bg: var(--c4-bg);
+  --a4-fg: var(--c4-fg);
+  --a5-bg: var(--c5-bg);
+  --a5-fg: var(--c5-fg);
+  --a6-bg: var(--c6-bg);
+  --a6-fg: var(--c6-fg);
+  --a7-bg: var(--c7-bg);
+  --a7-fg: var(--c7-fg);
+}
+
+/* ── 워드마크: 소문자 home + 연두 점 ───────────────────────── */
+.ui-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  margin: 0;
+  font-family: var(--font-num);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  color: var(--ink);
+  line-height: 1;
+}
+.ui-wordmark.is-22 {
+  font-size: 22px;
+}
+.ui-wordmark.is-36 {
+  font-size: 36px;
+}
+/* 점의 지름은 글자 x-height의 40% */
+.ui-wordmark i {
+  width: 0.21em;
+  height: 0.21em;
+  margin-left: 0.06em;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* ── 영역 타일 ───────────────────────────────────────────── */
+.ui-areatile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+}
+.ui-areatile svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.ui-areatile.is-24 {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+}
+.ui-areatile.is-24 svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.2;
+}
+.ui-areatile.is-36 {
+  width: 36px;
+  height: 36px;
+}
+.ui-areatile.is-36 svg {
+  width: 22px;
+  height: 22px;
+}
+.ui-areatile.is-52 {
+  width: 52px;
+  height: 52px;
+  border-radius: var(--r-lg);
+}
+.ui-areatile.is-52 svg {
+  width: 28px;
+  height: 28px;
+}
+.ui-areatile.is-current {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+.ui-areatile.a0 {
+  background: var(--a0-bg);
+  color: var(--a0-fg);
+}
+.ui-areatile.a1 {
+  background: var(--a1-bg);
+  color: var(--a1-fg);
+}
+.ui-areatile.a2 {
+  background: var(--a2-bg);
+  color: var(--a2-fg);
+}
+.ui-areatile.a3 {
+  background: var(--a3-bg);
+  color: var(--a3-fg);
+}
+.ui-areatile.a4 {
+  background: var(--a4-bg);
+  color: var(--a4-fg);
+}
+.ui-areatile.a5 {
+  background: var(--a5-bg);
+  color: var(--a5-fg);
+}
+.ui-areatile.a6 {
+  background: var(--a6-bg);
+  color: var(--a6-fg);
+}
+.ui-areatile.a7 {
+  background: var(--a7-bg);
+  color: var(--a7-fg);
+}
+
+/* ── 영역 스위치 ─────────────────────────────────────────── */
+.ui-switch-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--tap);
+  padding: 0 8px;
+  border-radius: var(--r-md);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.ui-switch-btn:active {
+  background: var(--surface-press);
+}
+.ui-switch-home {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 0 8px;
+  margin: 0 -8px;
+  border-radius: var(--r-md);
+  border-bottom: 1px solid var(--line);
+}
+.ui-switch-home:active {
+  background: var(--surface-press);
+}
+.ui-areatile.is-home {
+  background: var(--ink);
+  color: var(--accent);
+}
+.ui-switch-home-name {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 17px;
+  font-weight: 700;
+}
+.ui-switch-home-name .ui-wordmark {
+  font-size: 15px;
+  color: var(--ink-3);
+}
+.ui-switch-go {
+  font-size: 18px;
+  color: var(--ink-4);
+  padding-right: 4px;
+}
+.ui-switch-check {
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  fill: none;
+  stroke: var(--accent-ink);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* 영역 수와 상관없이 4열. 여덟 개까지 두 줄 */
+.ui-switch-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px 6px;
+  padding: 16px 0 8px;
+}
+.ui-switch-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  min-height: 80px;
+  padding-top: 2px;
+  border-radius: var(--r-md);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.ui-switch-tile:active {
+  background: var(--surface-press);
+}
+.ui-switch-tile[aria-current='page'] {
+  color: var(--ink);
+  font-weight: 700;
+}
+.ui-switch-more {
+  display: flex;
+  align-items: center;
+  min-height: var(--tap);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+
+/* 탭이 하나라 하단 네비가 없는 영역. 바닥 여백만 둔다 */
+.area-body.is-navless .ui-screen {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
+}
+
+/* ── 빠른 실행 줄 ────────────────────────────────────────── */
+.ui-quickbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  justify-content: center;
+  padding: 12px var(--gutter) calc(12px + env(safe-area-inset-bottom));
+  background: linear-gradient(to bottom, transparent, var(--canvas) 24px);
+  transition: opacity var(--dur-fade);
+}
+body.sheet-open .ui-quickbar {
+  opacity: 0;
+  pointer-events: none;
+}
+.ui-quickbar-in {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  max-width: calc(var(--page-max) - 32px);
+}
+.ui-quickbar-in .ui-btn {
+  flex: 1;
+  box-shadow: var(--e-3);
+}
+.ui-quickbar-in svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+.area-body.is-navless .ui-screen.has-quick,
+.ui-screen.hub.has-quick {
+  padding-bottom: calc(52px + 24px + env(safe-area-inset-bottom) + 24px);
+}
+
+/* ── 허브 ──────────────────────────────────────────────── */
+.hub-top {
+  padding-left: 16px;
+}
+.hub-date {
+  font-size: 14px;
+  color: var(--ink-3);
+  margin-right: 2px;
+}
+.ui-screen.hub {
+  gap: var(--gap-list);
+}
+/* 카드 하나 100~120px. 영역이 여섯·여덟이어도 한 화면에 가깝게 들어간다 */
+.hub-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 12px 14px 16px;
+  transition:
+    transform var(--dur-press),
+    background var(--dur-press);
+}
+a.hub-card:active {
+  transform: scale(0.98);
+  background: var(--surface-2);
+}
+.hub-card.is-small {
+  align-items: center;
+}
+.hub-card-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.hub-card-name {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.hub-card.is-small .hub-card-name {
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.hub-card-go {
+  align-self: center;
+  font-size: 18px;
+  color: var(--ink-4);
+}
+.hub-card-headline {
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.hub-card-headline.is-neg {
+  color: var(--neg);
+}
+.hub-card-headline.is-muted {
+  color: var(--ink-3);
+}
+.hub-card-line {
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hub-card-line.neg {
+  color: var(--neg);
+  font-weight: 600;
+}
+
+/* ── 서비스 설정 ─────────────────────────────────────────── */
+.svc-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 6px 4px 6px var(--card-pad);
+}
+.svc-row + .svc-row {
+  border-top: 1px solid var(--line);
+}
+.svc-row.is-off .ui-areatile,
+.svc-row.is-off .svc-switch > span {
+  opacity: 0.45;
+}
+.svc-switch {
+  flex: 1;
+  min-height: 44px;
+  padding-right: 4px;
+}
+.svc-ord {
+  display: flex;
+}
+.svc-ord .ui-iconbtn svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.4;
+}
+.svc-account {
+  flex: 1;
+  font-size: 16px;
+  font-weight: 600;
+}
+.svc-row .ui-btn.is-text {
+  /* 로그아웃은 조작색(연두)으로 두지 않는다 - 완료와 같은 무게로 보이면 안 된다 */
+  color: var(--ink-2);
+}
+.svc-foot {
+  margin: -8px 4px 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.svc-foot a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

@@ -1,0 +1,244 @@
+/* ── 기록 (/wallet/log) ──────────────────────────────────
+   검색칸 → 한 줄 요약 → 카테고리 칩 → 월 격자(색인) → 그 달 기록 전부.
+   결론 숫자를 크게 두지 않는다. 결론은 요약 화면의 몫이다 */
+
+.log {
+  gap: 16px;
+}
+
+/* 검색칸. 누르면 검색 모드 - 요약·칩·격자가 접히고 오른쪽에 `취소` */
+.log-search {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.log-search-box {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--tap);
+  padding: 0 14px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--e-1);
+}
+.log-search-box:focus-within {
+  box-shadow: inset 0 0 0 2px var(--accent-ink);
+}
+.log-search-box svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--ink-3);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.log-search-box input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: none;
+  outline: none;
+  font-size: 16px;
+  appearance: none;
+}
+.log-search-box input::placeholder {
+  color: var(--ink-3);
+}
+.log-search-box input::-webkit-search-cancel-button {
+  display: none;
+}
+.log-search-cancel {
+  flex: none;
+  height: var(--tap);
+  padding: 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--accent-ink);
+}
+
+/* 한 줄 요약. 결론이 아니라 근거다 */
+.log-strip {
+  margin: 0 4px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-2);
+}
+.log-strip b {
+  font-weight: 700;
+  color: var(--ink);
+}
+.log-strip b.neg {
+  color: var(--neg);
+}
+
+/* 카테고리 칩 = 합계 겸 필터. 한 줄로 두고 옆으로 민다 - 두 줄이 되면 격자가 밀린다 */
+.log-chips {
+  display: flex;
+  gap: 6px;
+  margin: 0 calc(-1 * var(--gutter));
+  padding: 4px var(--gutter);
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.log-chips::-webkit-scrollbar {
+  display: none;
+}
+.log-chips .ui-chipbtn {
+  flex: none;
+  height: var(--tap);
+  box-shadow: var(--e-1);
+}
+.log-chips .ui-chipbtn b {
+  font-weight: 700;
+  color: var(--ink);
+}
+.log-chips .ui-chipbtn[aria-pressed='true'] b {
+  color: inherit;
+}
+
+/* 월 격자. 그날 쓴 돈을 회색 농도 셋으로 칠한다 - 많이 쓴 날이 훑어진다. 빨강은 쓰지 않는다 */
+.log-grid {
+  padding: 2px 8px 8px;
+}
+.log-grid .ui-day.is-l1:not(.is-today) {
+  background: rgba(17, 20, 24, 0.04);
+}
+.log-grid .ui-day.is-l2:not(.is-today) {
+  background: rgba(17, 20, 24, 0.07);
+}
+.log-grid .ui-day.is-l3:not(.is-today) {
+  background: rgba(17, 20, 24, 0.11);
+}
+.log-cell-a {
+  font-size: 12px;
+  line-height: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.log-cell-plan {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  margin-left: -2px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+
+/* 범례는 문장이 아니라 그 모양을 그대로 보여준다 */
+.log-legend {
+  display: flex;
+  gap: 16px;
+  padding: 10px 4px 0;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.log-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.log-legend-cell {
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(17, 20, 24, 0.07);
+  font-weight: 700;
+  color: var(--ink);
+}
+.log-legend-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+
+/* 일요일을 빨갛게 칠하지 않는다. 이 화면에서 빨강은 지출·초과다 */
+.log-grid .ui-month-dow span:first-child,
+.log-grid .ui-day.is-sun .ui-day-n {
+  color: var(--ink-3);
+}
+.log-grid .ui-day.is-sun.is-today .ui-day-n {
+  color: var(--accent-ink);
+}
+
+/* 날짜별 목록. 머리는 작은 회색 글자, 고른 날에만 `+ 기록` */
+.log-days,
+.log-results {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+/* 검색 결과의 달 머리는 화면 위에 붙는다. 긴 결과에서 지금 어느 달인지 놓치지 않게 */
+.log-results .log-dayhead {
+  position: sticky;
+  top: var(--topbar-h);
+  z-index: 2;
+  margin: 0 calc(-1 * var(--gutter)) 8px;
+  padding: 6px calc(var(--gutter) + 4px);
+  background: var(--canvas);
+}
+.log-results.is-stale {
+  opacity: 0.55;
+  transition: opacity var(--dur-fade);
+}
+.log-day {
+  scroll-margin-top: calc(var(--topbar-h) + 8px);
+}
+.log-dayhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+  margin: 0 4px 8px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.log-dayhead h2 {
+  margin: 0;
+  font: inherit;
+}
+.log-dayhead .num {
+  color: var(--ink-2);
+}
+.log-add {
+  display: inline-flex;
+  align-items: center;
+  height: var(--tap);
+  margin: -13px -4px -13px 0;
+  padding: 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+
+/* 계획된 결제는 흐린 줄. 기록이 아니라 예정이다 */
+.log-plan .ui-row-lead {
+  width: 36px;
+  justify-content: center;
+}
+.log-plan .ui-row-trail {
+  color: var(--ink-3);
+}
+
+/* 검색 결과의 날짜는 고정 폭이다. 눈이 세로로 훑는다 */
+.log-sr .ui-row-lead {
+  gap: 8px;
+}
+.log-sr-d {
+  width: 40px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-2);
+}

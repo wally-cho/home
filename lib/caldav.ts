@@ -9,6 +9,8 @@
  * 일반 비밀번호로는 안 되고 2단계 인증의 **애플리케이션 비밀번호**를 써야 한다.
  */
 
+import 'server-only';
+
 const NAVER_BASE = 'https://caldav.calendar.naver.com';
 
 export interface CalDavAuth {
@@ -44,7 +46,8 @@ async function dav(
   depth: '0' | '1',
   body: string,
 ): Promise<string> {
-  const res = await fetch(url, {
+  // 자격을 싣는 요청은 모두 여기를 지난다. 네이버 밖 주소는 한 번 더 막는다
+  const res = await fetch(absolute(url), {
     method,
     headers: {
       authorization: authHeader(auth),
@@ -78,8 +81,19 @@ function firstHref(xml: string): string | null {
   return h ? h.trim() : null;
 }
 
-function absolute(href: string): string {
-  return href.startsWith('http') ? href : new URL(href, NAVER_BASE).href;
+/**
+ * 서버가 준 href를 주소로 바꾼다. **네이버 CalDAV 밖으로는 나가지 않는다.**
+ *
+ * 이 주소로 Basic 인증(아이디·앱 비밀번호)을 실어 보낸다. 응답에 `https://다른곳/...`이나
+ * `//다른곳/...`이 들어 있으면 그대로 따라가는 순간 자격이 그 서버로 간다. 상대 경로는
+ * 네이버 기준으로 풀고, 풀린 결과의 출처가 네이버가 아니면 거절한다.
+ */
+export function absolute(href: string): string {
+  const url = new URL(href, NAVER_BASE);
+  if (url.origin !== NAVER_BASE) {
+    throw new Error(`네이버 CalDAV가 다른 서버 주소를 돌려줬습니다 (${url.origin})`);
+  }
+  return url.href;
 }
 
 /* ── iCalendar 파싱 ───────────────────────────────────────── */
@@ -89,7 +103,10 @@ function absolute(href: string): string {
  * 이걸 안 펴면 긴 제목이 중간에서 잘린다.
  */
 function unfold(ics: string): string[] {
-  return ics.replace(/\r\n/g, '\n').replace(/\n[ \t]/g, '').split('\n');
+  return ics
+    .replace(/\r\n/g, '\n')
+    .replace(/\n[ \t]/g, '')
+    .split('\n');
 }
 
 /** `DTSTART;TZID=Asia/Seoul:20260906T140000` → 이름·파라미터·값 */
@@ -137,7 +154,13 @@ function dayBefore(ymd: string): string {
 /** 하나의 VCALENDAR 안에 든 VEVENT들을 우리 행으로 옮긴다 */
 export function parseEvents(ics: string): CalDavEvent[] {
   const out: CalDavEvent[] = [];
-  let cur: (Partial<CalDavEvent> & { allDay?: boolean; cancelled?: boolean }) | null = null;
+  let cur:
+    | (Partial<CalDavEvent> & {
+        allDay?: boolean;
+        cancelled?: boolean;
+        end?: { date: string; time: string | null };
+      })
+    | null = null;
 
   for (const line of unfold(ics)) {
     if (line.startsWith('BEGIN:VEVENT')) {
@@ -146,6 +169,15 @@ export function parseEvents(ics: string): CalDavEvent[] {
     }
     if (line.startsWith('END:VEVENT')) {
       if (cur && cur.uid && cur.starts_on && !cur.cancelled) {
+        // DTEND는 여기서 푼다. RFC 5545는 속성 순서를 정하지 않아서, DTEND가 DTSTART보다
+        // 먼저 오면 읽는 순간에는 종일 일정인지 모른다
+        if (cur.end) {
+          cur.ends_on =
+            cur.allDay && cur.end.time === null ? dayBefore(cur.end.date) : cur.end.date;
+          cur.ends_at = cur.end.time;
+        }
+        // 끝이 시작보다 앞서면 시작일 하루짜리로 본다
+        if (cur.ends_on && cur.ends_on < cur.starts_on) cur.ends_on = cur.starts_on;
         out.push({
           uid: cur.uid,
           title: (cur.title ?? '제목 없음').slice(0, 120),
@@ -203,12 +235,9 @@ export function parseEvents(ics: string): CalDavEvent[] {
         cur.allDay = m.time === null;
         break;
       }
-      case 'DTEND': {
-        const m = moment(f.value, f.params);
-        cur.ends_on = cur.allDay && m.time === null ? dayBefore(m.date) : m.date;
-        cur.ends_at = m.time;
+      case 'DTEND':
+        cur.end = moment(f.value, f.params);
         break;
-      }
     }
   }
   return out;
@@ -240,6 +269,8 @@ interface Rule {
   byDay: string[];
   byMonthDay: number[];
   byMonth: number[];
+  /** 주의 첫 요일(0 = 일요일). 격주 같은 주 간격을 셀 때 쓴다. 기본은 월요일 */
+  wkst: number;
 }
 
 function parseRule(rrule: string): Rule | null {
@@ -265,6 +296,7 @@ function parseRule(rrule: string): Rule | null {
     byDay: (p.get('BYDAY') ?? '').split(',').filter(Boolean),
     byMonthDay: (p.get('BYMONTHDAY') ?? '').split(',').filter(Boolean).map(Number),
     byMonth: (p.get('BYMONTH') ?? '').split(',').filter(Boolean).map(Number),
+    wkst: Math.max(0, DOW.indexOf(p.get('WKST') ?? 'MO')),
   };
 }
 
@@ -293,7 +325,9 @@ function matches(rule: Rule, start: Date, d: Date): boolean {
 
   if (rule.byMonthDay.length) {
     const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate();
-    const ok = rule.byMonthDay.some((n) => (n > 0 ? n === d.getUTCDate() : last + n + 1 === d.getUTCDate()));
+    const ok = rule.byMonthDay.some((n) =>
+      n > 0 ? n === d.getUTCDate() : last + n + 1 === d.getUTCDate(),
+    );
     if (!ok) return false;
   }
 
@@ -305,19 +339,20 @@ function matches(rule: Rule, start: Date, d: Date): boolean {
     case 'DAILY':
       return daysBetween(start, d) % rule.interval === 0;
     case 'WEEKLY': {
-      // 주 간격은 시작일이 속한 주부터 센다
-      const weeks = Math.floor(daysBetween(start, d) / 7);
+      // 주 간격은 달력 주로 센다(RFC 5545). 주는 WKST(기본 월요일)에서 시작한다 -
+      // 시작일부터 7일씩 끊으면 수요일에 시작한 격주 월·수에서 닷새 뒤 월요일이 '같은 주'가 된다
+      const weekOf = (x: Date) => daysBetween(start, x) - ((x.getUTCDay() - rule.wkst + 7) % 7);
+      const weeks = Math.round((weekOf(d) - weekOf(start)) / 7);
       if (weeks % rule.interval !== 0) return false;
       return rule.byDay.length > 0 || d.getUTCDay() === start.getUTCDay();
     }
     case 'MONTHLY': {
       const months =
-        (d.getUTCFullYear() - start.getUTCFullYear()) * 12 + (d.getUTCMonth() - start.getUTCMonth());
+        (d.getUTCFullYear() - start.getUTCFullYear()) * 12 +
+        (d.getUTCMonth() - start.getUTCMonth());
       if (months % rule.interval !== 0) return false;
       return (
-        rule.byMonthDay.length > 0 ||
-        rule.byDay.length > 0 ||
-        d.getUTCDate() === start.getUTCDate()
+        rule.byMonthDay.length > 0 || rule.byDay.length > 0 || d.getUTCDate() === start.getUTCDate()
       );
     }
     case 'YEARLY': {
@@ -325,9 +360,7 @@ function matches(rule: Rule, start: Date, d: Date): boolean {
       if (years % rule.interval !== 0) return false;
       if (!rule.byMonth.length && d.getUTCMonth() !== start.getUTCMonth()) return false;
       return (
-        rule.byMonthDay.length > 0 ||
-        rule.byDay.length > 0 ||
-        d.getUTCDate() === start.getUTCDate()
+        rule.byMonthDay.length > 0 || rule.byDay.length > 0 || d.getUTCDate() === start.getUTCDate()
       );
     }
   }
@@ -441,7 +474,10 @@ function unescape(v: string): string {
 /** `2026-08-01` → `20260801T000000Z` (KST 자정을 UTC로) */
 function stamp(ymd: string, endOfDay = false): string {
   const d = new Date(`${ymd}T${endOfDay ? '23:59:59' : '00:00:00'}+09:00`);
-  return d.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  return d
+    .toISOString()
+    .replace(/[-:]/g, '')
+    .replace(/\.\d{3}/, '');
 }
 
 /** 캘린더 컬렉션들의 주소. 사람마다 캘린더가 여럿일 수 있다 */

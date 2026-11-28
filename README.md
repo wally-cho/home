@@ -23,7 +23,7 @@
 | **생활비 기록** | 달력에 일별 지출. 유동 예산 대비 소진율 | `/wallet/log` |
 | **대출 상환표** | 은행이 준 표를 그대로 넣고 계획에 그 달 값을 제안. 표가 없는 대출은 원금·이자를 고친다 | `/wallet/loans` |
 
-이번 달 결론은 홈(`/wallet`)에 있다. `/`로 들어오면 마지막으로 본 영역으로 간다.
+이번 달 결론은 가계부 요약(`/wallet`)에 있다. `/`는 허브다 - 영역마다 상태 카드가 있고 바닥의 `+ 생활비 기록`이 허브 위에서 기록 시트를 연다. 영역 순서와 계정은 서비스 설정(`/settings`).
 
 ## 일정
 
@@ -42,12 +42,27 @@ MySQL(`mysql2` + 직접 쓴 SQL, ORM 없음) · Auth.js v5 카카오.
 
 런타임 의존성은 `next`, `react`, `react-dom`, `mysql2`, `next-auth` 다섯 개다.
 
+## 화면 구조
+
+| 어디 | 무엇 |
+|---|---|
+| `app/page.tsx` | 허브 - 영역마다 상태 카드 + 바닥의 빠른 실행 줄 |
+| `app/settings` | 서비스 설정 - 영역 순서·보이기, 계정·로그아웃 |
+| `app/<영역>/layout.tsx` | 영역의 뼈대(상단 바·하단 네비·토스트·빠른 실행 시트)를 `AreaLayout`으로 한 번 그린다 |
+| `app/<영역>/<탭>/loading.tsx` | 탭을 누르면 바로 뜨는 그 화면 모양의 스켈레톤 |
+| `components/ui/` | 원시 컴포넌트(시트, 토스트, 카드, 목록 줄, 금액, 키패드, 월 격자 ...) |
+| `components/platform/` | 허브, 서비스 설정, 빠른 실행 시트 등록부 |
+| `components/shell/` | 영역 뼈대 - 상단 바·영역 스위치, 하단 네비, 월 고르기 |
+| `components/<영역>/` | 영역 화면(`components/wallet/` ...) |
+| `app/styles/` | `tokens.css`(색·글꼴·간격) + `platform.css` + 화면별 CSS. `app/globals.css`가 불러온다 |
+
 ## 개발
 
 ```shell
-npm run tunnel        # RDS로 SSH 터널 (13306)
+npm run tunnel        # RDS로 SSH 터널 (13306). .env.local에 RDS_HOST가 있어야 한다
 npm run dev           # 3001 포트
 npm run migrate       # migrations/*.sql 적용
+npm run migrate -- --until 017   # 그 번호까지만 (배포 순서는 CLAUDE.md '배포는 세 단계다')
 npm run loans:import  # data/*.csv 상환표 넣기
 npm run typecheck && npm run lint && npm run build
 ```

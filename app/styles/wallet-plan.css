@@ -1,0 +1,279 @@
+/* ── 계획 (/wallet/plan) ─────────────────────────────────
+   줄은 두 종류뿐이다. ⌄ 그룹 머리(탭 = 펼치기, 금액은 합계)와 › 항목(탭 = 시트).
+   금액을 바로 고치는 칸은 펼친 그룹 안 세부항목에만 있고, 칸으로 보인다 */
+
+.pl-stack {
+  margin-top: 16px;
+  padding: 4px 0;
+}
+
+.pl-sec .ui-section-head h2 .num {
+  margin-left: 4px;
+  color: var(--ink-2);
+}
+.pl-sec .ui-section-aside .num {
+  color: var(--ink-2);
+}
+.pl-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-list);
+}
+
+/* 머리 줄. 이름 버튼이 줄 전체를 덮는다(::after) - 줄 어디를 눌러도 같은 일이 일어나고,
+   그 안의 `상환표` 꼬리표만 위로 올라와 따로 눌린다. 버튼 안에 링크를 넣을 수 없다 */
+.pl-head,
+.pl-it {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 var(--card-pad);
+}
+.pl-head {
+  min-height: 60px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+.pl-head:active {
+  background: var(--surface-press);
+}
+.pl-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.pl-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.pl-hit {
+  display: block;
+  max-width: 100%;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pl-hit::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+.pl-hit:focus-visible {
+  outline: none;
+}
+.pl-hit:focus-visible::after {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: -2px;
+  border-radius: var(--r-lg);
+}
+.pl-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-3);
+}
+.pl-sub > span:first-child:not(.ui-chip) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pl-tag-link {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  margin: -12px 0;
+  padding: 0 2px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+.pl-tag-link::before {
+  content: '';
+  position: absolute;
+  inset: 12px 0;
+  z-index: -1;
+  border-radius: 6px;
+  background: var(--accent-soft);
+  margin: 0 -5px;
+}
+.pl-sum {
+  flex: none;
+  text-align: right;
+}
+.pl-sum.is-zero,
+.pl-amt.is-zero {
+  color: var(--ink-3);
+}
+.pl-card.is-open .pl-head {
+  border-bottom: 1px solid var(--line);
+}
+
+/* 펼친 세부항목. 왼쪽 이름 = 시트, 오른쪽 금액칸 = 바로 고침 */
+.pl-body {
+  padding: 4px 0;
+}
+.pl-it {
+  min-height: 56px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  padding-left: calc(var(--card-pad) + 20px);
+}
+.pl-it:active {
+  background: var(--surface-press);
+}
+.pl-it .pl-hit {
+  font-weight: 600;
+}
+.pl-it + .pl-it {
+  border-top: 1px solid var(--line);
+}
+
+/* 금액칸은 칸으로 보인다. 맨 글자로 두면 누를 수 있는지 모른다 */
+.pl-amt {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 96px;
+  height: var(--tap);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  font-size: 16px;
+  font-weight: 700;
+  text-align: right;
+  outline: none;
+  appearance: none;
+}
+.pl-amt:focus {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--accent-ink);
+}
+.pl-amt:disabled {
+  color: var(--ink-3);
+}
+/* 이 달만 바꾼 값은 읽기만 한다. 칸 모양을 빼서 누를 수 없다는 것이 보인다 */
+.pl-amt.is-ro {
+  display: grid;
+  align-items: center;
+  background: none;
+  z-index: auto;
+}
+
+.pl-foot {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 calc(var(--card-pad) - 8px);
+  border-top: 1px solid var(--line);
+}
+.pl-foot button {
+  height: var(--tap);
+  padding: 0 8px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+.pl-foot button:last-child {
+  color: var(--ink-2);
+}
+
+/* 유동 그룹 - 예산 대비 쓴 돈. 누르면 기록으로 */
+.pl-var {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px var(--card-pad) 14px calc(var(--card-pad) + 20px);
+  min-height: var(--tap);
+}
+.pl-var:active {
+  background: var(--surface-press);
+}
+.pl-var-l {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.pl-var-l b {
+  color: var(--ink);
+}
+.pl-var-l b.neg {
+  color: var(--neg);
+}
+
+.pl-addg {
+  height: 52px;
+  border-radius: var(--r-lg);
+  box-shadow: inset 0 0 0 1.5px var(--ink-4);
+  border: 0;
+  background: none;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+.pl-addg:active {
+  background: var(--surface-press);
+}
+
+/* ── 시트 ── */
+.pl-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 4px;
+}
+.pl-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.pl-two .ui-field {
+  min-width: 0;
+}
+.pl-form input[type='month'] {
+  min-width: 0;
+}
+.pl-del {
+  height: var(--tap);
+  padding: 0 4px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--neg);
+}
+.pl-sheetfoot {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 8px;
+  padding-top: 12px;
+}
+.pl-error {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neg);
+}
+.pl-skipped {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink-2);
+}

@@ -1,0 +1,152 @@
+/* ── 일정 `/schedule` ──────────────────────────────────────
+   토큰은 tokens.css의 변수만 읽는다. 사람 색은 `calendar_source.color`가 인라인으로 온다.
+   연두·빨강은 조작과 지출이 쓰고 있어 사람 색에 없다. */
+
+/* 하단 네비가 없는 영역이라 아래 여백은 홈 인디케이터 위 24px이면 된다 */
+.sch {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
+}
+.sch-cal {
+  padding: 4px 8px 8px;
+}
+/* 가계부 달력과 반대다. 거기서 앞날은 "아직 쓴 돈이 없는 날"이라 흐리지만, 일정에서는
+   앞으로의 날이 가장 중요하다. 지난 날을 흐리게 하고 앞날은 보통 글자로 둔다.
+   일요일 빨강은 어느 달이든 같다 */
+.sch-cal .ui-day.is-fut .ui-day-n {
+  color: var(--ink-2);
+}
+.sch-cal .ui-day.is-past .ui-day-n {
+  color: var(--ink-3);
+}
+.sch-cal .ui-day.is-sun .ui-day-n {
+  color: var(--neg);
+}
+.sch-cal .ui-day.is-today .ui-day-n {
+  color: var(--accent-ink);
+}
+
+/* 칸 아래 점. 세 개까지 - 그 이상은 세는 것이 아니라 '많다'는 뜻이다 */
+.sch-dots {
+  display: flex;
+  gap: 3px;
+  justify-content: center;
+}
+.sch-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+/* 끊긴 사람. 사라지지 않고 흐려진다 - 칩·점·막대가 같은 값을 쓴다 */
+.sch-dots i.is-off,
+.sch-ev.is-off .sch-ev-bar {
+  opacity: 0.45;
+}
+
+/* 경고 - 동기화 줄 자리. 사람마다 한 줄 */
+.sch-warns {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: -12px;
+}
+.sch-warn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--tap);
+  padding: 4px 4px 4px 14px;
+  border-radius: var(--r-md);
+  background: var(--neg-soft);
+  color: var(--neg);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  word-break: keep-all;
+}
+.sch-warn-link {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  color: var(--ink);
+  font-weight: 700;
+}
+.sch-warn-link:active {
+  background: rgba(17, 20, 24, 0.06);
+}
+
+/* 고른 날부터 그 달 끝까지. 날짜 머리는 상단 바 아래에 붙는다 */
+.sch-agenda {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.sch-day-head {
+  position: sticky;
+  top: var(--topbar-h);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 6px 4px 8px;
+  background: var(--canvas);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.sch-day.is-past .sch-ev-main b {
+  color: var(--ink-3);
+}
+
+/* 일정 줄 - 막대 3px · 시간 48px 고정 · 제목과 둘째 줄. 값이 비어도 칸이 밀리지 않는다 */
+.sch-ev {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px var(--card-pad);
+}
+.sch-ev + .sch-ev {
+  border-top: 1px solid var(--line);
+}
+.sch-ev-bar {
+  flex: none;
+  width: 3px;
+  align-self: stretch;
+  border-radius: var(--r-pill);
+}
+.sch-ev-tm {
+  flex: none;
+  width: 48px;
+  padding-top: 1px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+.sch-ev-main {
+  flex: 1;
+  min-width: 0;
+}
+.sch-ev-main b {
+  display: block;
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  word-break: keep-all;
+}
+.sch-ev-main em {
+  display: block;
+  margin-top: 1px;
+  font-style: normal;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-3);
+  word-break: keep-all;
+}

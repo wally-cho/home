@@ -1,0 +1,268 @@
+/* ── 기록 시트 ───────────────────────────────────────────
+   390 x 664에서 스크롤 없이 저장까지 보인다. 높이 예산:
+   손잡이 16 + 날짜 44 + 금액 12+48+18 + 카테고리 16+64 + 메모 12+48 + 키패드 12+210
+   + 버튼 12+52 + 안전 영역. 작은 화면에서는 본문만 스크롤되고 버튼 줄은 바닥에 붙는다 */
+
+.entry-sheet .ui-sheet-body {
+  padding-bottom: 0;
+}
+.entry-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--tap);
+  touch-action: none;
+}
+.entry-step {
+  width: var(--tap);
+  height: var(--tap);
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.entry-step:active:not(:disabled) {
+  background: var(--surface-press);
+}
+.entry-step:disabled svg {
+  stroke: var(--ink-4);
+}
+.entry-step svg {
+  width: 16px;
+  height: 16px;
+  stroke: var(--ink-2);
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.entry-date {
+  min-width: 124px;
+  text-align: center;
+  font-size: 17px;
+  font-weight: 700;
+}
+/* 고칠 때만. 날짜 줄을 밀지 않게 금액 위에 둔다 */
+.entry-tag {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  color: var(--ink-3);
+  margin-bottom: -4px;
+}
+/* 이어서 기록 뒤의 영수증. 토스트 대신 시트 안에 둔다 */
+.entry-receipt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 32px;
+  margin-top: 4px;
+  padding: 0 4px 0 12px;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.entry-receipt button {
+  position: relative;
+  height: 32px;
+  padding: 0 8px;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+.entry-receipt button::before {
+  content: '';
+  position: absolute;
+  inset: -6px 0;
+}
+.entry-amount {
+  margin-top: 12px;
+  text-align: center;
+  outline: none;
+}
+.entry-amount-v {
+  font-size: 40px;
+  line-height: 48px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+.entry-amount-v .u {
+  margin-left: 2px;
+  font-family: var(--font-ui);
+  font-size: 22px;
+  color: var(--ink-3);
+}
+/* 고칠 때 처음에는 금액이 골라진 채다 - 첫 숫자 키가 갈아끼운다 */
+.entry-amount-v.is-selected {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+}
+.entry-amount-v.is-zero {
+  color: var(--ink-4);
+}
+.entry-amount-v.is-zero .u {
+  color: var(--ink-4);
+}
+.entry-hint {
+  height: 18px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.entry-hint b {
+  color: var(--ink-2);
+}
+.entry-hint b.neg {
+  color: var(--neg);
+}
+/* 일곱 칸 한 줄. 숨긴 카테고리가 있으면 칸 수만 줄고 빈 자리는 끝에 */
+.entry-cats {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  margin-top: 16px;
+}
+.entry-cat {
+  height: 64px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+.entry-cat span:last-child {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.entry-cat.is-on span:last-child {
+  color: var(--ink);
+  font-weight: 700;
+}
+.entry-mrow {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+}
+.entry-memo {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  font-size: 16px;
+  outline: none;
+}
+.entry-memo::placeholder {
+  color: var(--ink-4);
+}
+.entry-memo:focus {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--accent-ink);
+}
+.entry-method {
+  flex: none;
+  min-width: 88px;
+  max-width: 132px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 12px 0 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  font-size: 16px;
+  font-weight: 600;
+}
+.entry-method span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.entry-method.is-open {
+  background: var(--accent-soft);
+}
+/* 수단 목록은 키패드 자리를 갈아끼운다. 높이가 같아야 시트가 흔들리지 않는다 -
+   2열 x 4줄(48 x 4 + 6 x 3 = 210)이 키패드와 같다. 여덟 개를 넘으면 이 안에서 스크롤 */
+.entry-methods {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-auto-rows: 48px;
+  align-content: start;
+  gap: 6px;
+  height: 210px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* 메모 추천. 접힌 키패드 자리에 한 줄, 가로 스크롤 */
+.entry-memos {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 4px 0;
+  margin: 0 calc(-1 * var(--gutter));
+  padding-inline: var(--gutter);
+  scrollbar-width: none;
+}
+.entry-memos::-webkit-scrollbar {
+  display: none;
+}
+.entry-memos .ui-chipbtn {
+  flex: none;
+  background: var(--surface-2);
+}
+.entry-mopt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 12px 0 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  font-size: 16px;
+  font-weight: 600;
+}
+.entry-mopt.is-on {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+.entry-mopt svg {
+  width: 18px;
+  height: 18px;
+  stroke: var(--accent-ink);
+  fill: none;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.entry-error {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neg);
+}
+.entry-foot {
+  display: flex;
+  gap: 8px;
+  padding-top: 12px;
+}
+.entry-foot .ui-btn {
+  flex: 1;
+}
+.entry-foot .entry-side {
+  flex: 0 0 40%;
+}

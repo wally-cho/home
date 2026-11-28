@@ -1,0 +1,194 @@
+/* ── 영역 설정 `/wallet/settings` `/schedule/settings` ─────
+   토큰은 tokens.css의 변수만 읽는다. 하단 네비가 없는 화면이다. */
+
+.set {
+  padding-bottom: calc(env(safe-area-inset-bottom) + 32px);
+}
+
+/* 한 줄 = 누르면 시트가 열리는 본문 + 순서 버튼 둘(44x44) */
+.set-row {
+  display: flex;
+  align-items: center;
+  padding-right: 4px;
+}
+.set-row + .set-row {
+  border-top: 1px solid var(--line);
+}
+.set-row-main {
+  flex: 1;
+  min-width: 0;
+  padding-right: 4px;
+}
+.set-row.is-off .ui-badge,
+.set-row.is-off .ui-row-title {
+  opacity: 0.45;
+}
+.set-ord {
+  flex: none;
+  display: flex;
+}
+.set-ord .ui-iconbtn svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.4;
+}
+.set-add {
+  margin-top: 8px;
+}
+
+/* 시트 안 */
+.set-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.set-use {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.set-del {
+  min-height: var(--tap);
+  padding: 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--neg);
+}
+.set-del:disabled {
+  color: var(--ink-4);
+}
+.set-err {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--neg);
+}
+.set-btns {
+  display: grid;
+  grid-template-columns: 96px 1fr;
+  gap: 8px;
+}
+
+/* ── 일정 설정 ── */
+.set-src {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 64px;
+  padding: 8px 4px 8px var(--card-pad);
+}
+.set-src + .set-src {
+  border-top: 1px solid var(--line);
+}
+.set-src-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.set-src.is-off .set-src-dot {
+  opacity: 0.45;
+}
+.set-src-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+/* 맨 글자 + 밑줄이 아니라 칸으로 보이게. 오른쪽 안쪽의 연필이 고칠 수 있다는 표시다 */
+.set-src-name {
+  position: relative;
+  display: block;
+}
+.set-src-name input {
+  width: 100%;
+  height: 40px;
+  padding: 0 34px 0 12px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  font-size: 16px;
+  font-weight: 600;
+  outline: none;
+}
+.set-src-name input:focus {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--accent-ink);
+}
+.set-src-name svg {
+  position: absolute;
+  right: 10px;
+  top: 12px;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+  fill: none;
+  stroke: var(--ink-4);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.set-src-sub {
+  padding-left: 2px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.set-src-sub b {
+  color: var(--neg);
+  font-weight: 700;
+}
+.set-src-again {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  padding: 0 8px;
+  border-radius: var(--r-md);
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+.set-src-again:active {
+  background: var(--surface-press);
+}
+.set-src .ui-confirm {
+  flex: none;
+  /* '정말 해제'로 바뀌어도 폭이 같다. 바뀌는 순간 이름칸이 밀리면 엉뚱한 데를 누른다 */
+  min-width: 84px;
+}
+
+/* 연결 버튼 둘, 반반 */
+.set-connect {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: -12px;
+}
+.set-connect .ui-btn {
+  height: 48px;
+}
+
+.set-naver {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.set-naver-path {
+  margin: 0;
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--ink-3);
+  word-break: keep-all;
+}
+.set-naver .set-err {
+  margin: 0;
+}

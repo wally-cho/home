@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { AREA_COOKIE, areaBySlug } from './lib/areas';
 
 /**
  * 두 겹으로 막는다.
@@ -44,20 +43,8 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  const next = NextResponse.next();
-
-  // 영역 안의 화면을 보면 그 영역을 기억한다. `/`로 다시 들어오면 여기로 온다.
-  // 페이지에서 하지 않는 것은 서버 컴포넌트가 렌더 중에 쿠키를 못 쓰기 때문이다
-  const area = areaBySlug(pathname.split('/')[1]);
-  if (area && request.cookies.get(AREA_COOKIE)?.value !== area.slug) {
-    next.cookies.set(AREA_COOKIE, area.slug, {
-      path: '/',
-      maxAge: 365 * 86400,
-      sameSite: 'lax',
-    });
-  }
-
-  return next;
+  // 마지막으로 본 영역을 기억하지 않는다. `/`는 허브다 - 언제나 같은 앞문이다
+  return NextResponse.next();
 }
 
 export const config = {

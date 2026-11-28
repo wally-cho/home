@@ -27,6 +27,10 @@ ENV PORT=3001
 ENV HOSTNAME=0.0.0.0
 ENV TZ=Asia/Seoul
 
+# 서비스 설정 화면에 뜨는 버전. 배포 워크플로가 커밋 태그를 넘긴다
+ARG APP_VERSION=dev
+ENV APP_VERSION=$APP_VERSION
+
 RUN addgroup -g 1001 -S nodejs && adduser -S nextjs -u 1001
 
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./

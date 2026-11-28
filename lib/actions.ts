@@ -1,12 +1,45 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { execute, queryOne, BOOK_ID } from './db';
-import { currentUser } from '@/auth';
-import { isYm } from './month';
-import { WALLET, SCHEDULE, pathsOf } from './areas';
+import { db, transaction, BOOK_ID } from './db';
+import { currentUser, signOut as authSignOut } from '@/auth';
+import { AREAS, WALLET, SCHEDULE, pathsOf, type Area } from './areas';
 import { findCalendars } from './caldav';
-import { CAL_COLORS } from './calendar';
+import { disconnectSource, upsertSource } from './calendar';
+import { getLoanSchedule } from './loans';
+import type { ActionResult } from './result';
+import {
+  InputError,
+  text as parseText,
+  name as parseName,
+  nonNegativeInt,
+  parseEntryInput,
+  parseGroupInput,
+  parseId,
+  parseItemInput,
+  planAmount,
+  ym as parseYm,
+} from './validate';
+import {
+  archiveGroupRow,
+  archiveItemRow,
+  restoreGroupRow,
+  restoreItemRow,
+  writeAreaPrefs,
+  deleteOverride,
+  removeMethod,
+  reorder,
+  setEntryDeleted,
+  setItemSkipped,
+  updateEntryRow,
+  writeCategory,
+  writeEntry,
+  writeFlatLoan,
+  writeGroup,
+  writeItem,
+  writeItemAmount,
+  writeMethod,
+} from './writes';
 
 /**
  * 쓰기는 전부 서버 액션이다. API 라우트를 만들지 않는다 -
@@ -14,19 +47,63 @@ import { CAL_COLORS } from './calendar';
  *
  * 모든 액션은 세션을 확인한다. proxy.ts는 쿠키가 있는지만 보므로
  * 실제 서명 검증은 여기서 한다.
+ *
+ * 액션은 `requireUser → 입력 검증(lib/validate.ts) → DB 일(lib/writes.ts) → refresh`만 한다.
+ * 모든 액션은 `ActionResult`를 돌려준다(lib/result.ts). 사용자가 고칠 실패는 던지지 않는다.
+ * 문장이 둘 이상인 쓰기는 `transaction()` 안에서 한다. 트랜잭션 안에서 fetch나
+ * revalidatePath를 부르지 않는다.
  */
 async function requireUser(): Promise<string> {
+  // 로그인 만료는 예상된 입력 실패가 아니다. 던져서 화면의 오류 경계로 보낸다
   const id = await currentUser();
   if (!id) throw new Error('로그인이 필요합니다');
   return id;
 }
 
-// 가계부 영역의 화면들. 경로를 손으로 적지 않는다 -
-// 새 화면을 붙였을 때 그 화면만 옛 데이터를 보여주게 된다.
-// 설정은 영역 안에 있으므로(`/wallet/settings`) 함께 턴다
+/**
+ * 사용자가 고칠 수 있는 실패를 `{ ok: false, error }`로 바꾼다. 그 밖의 오류는 그대로 던진다.
+ * 이유는 lib/result.ts - 운영의 Next는 던진 오류의 문구를 지운다.
+ *
+ * DB 제약 위반도 여기서 사람 말로 바꾼다. 앱 검증이 먼저 막으므로 여기까지 오는 것은
+ * 경쟁(상대가 방금 지운 카테고리로 저장)이나 화면 밖 호출뿐이다.
+ */
+async function run<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
+  try {
+    return { ok: true, data: await fn() };
+  } catch (err) {
+    const error = expectedError(err);
+    if (error === null) throw err;
+    return { ok: false, error };
+  }
+}
+
+function expectedError(err: unknown): string | null {
+  if (err instanceof InputError) return err.message;
+  switch ((err as { errno?: number }).errno) {
+    case 1452:
+      return '고르신 항목이 방금 지워졌습니다. 새로고침해 주세요';
+    case 1062:
+      return '같은 이름이 이미 있습니다';
+    case 3819:
+      return '값이 허용 범위를 벗어났습니다';
+    default:
+      return null;
+  }
+}
+
+/**
+ * 쓰기가 끝나고 다시 그릴 경로. 경로를 손으로 적지 않는다 - 새 화면을 붙였을 때
+ * 그 화면만 옛 데이터를 보여주게 된다. 그 영역의 탭들과 영역 설정, 그리고 허브(`/`)다 -
+ * 허브 카드가 가계부·일정의 숫자를 보여준다.
+ */
+function refreshArea(area: Area) {
+  for (const p of pathsOf(area)) revalidatePath(p);
+  revalidatePath(`/${area.slug}/settings`);
+  revalidatePath('/');
+}
+
 function refresh() {
-  for (const p of pathsOf(WALLET)) revalidatePath(p);
-  revalidatePath('/wallet/settings');
+  refreshArea(WALLET);
 }
 
 // ── 생활비 기록 ─────────────────────────────────────────────
@@ -39,21 +116,13 @@ export async function addEntry(input: {
   memo?: string | null;
 }) {
   const who = await requireUser();
-  if (!(input.amount > 0)) throw new Error('금액을 넣어주세요');
-  await execute(
-    `INSERT INTO entry (book_id, category_id, method_id, amount, occurred_on, memo, created_by)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    [
-      BOOK_ID,
-      input.categoryId,
-      input.methodId,
-      input.amount,
-      input.occurredOn,
-      input.memo || null,
-      who,
-    ],
-  );
-  refresh();
+  return run(async () => {
+    const e = parseEntryInput(input);
+    const id = await writeEntry(db, who, e);
+    refresh();
+    // 방금 넣은 줄의 5초 되돌리기가 이 id로 deleteEntry를 부른다
+    return { id };
+  });
 }
 
 export async function updateEntry(input: {
@@ -65,34 +134,28 @@ export async function updateEntry(input: {
   memo?: string | null;
 }) {
   await requireUser();
-  if (!(input.amount > 0)) throw new Error('금액을 넣어주세요');
-  await execute(
-    `UPDATE entry SET amount = ?, category_id = ?, method_id = ?, occurred_on = ?, memo = ?
-      WHERE id = ? AND book_id = ? AND deleted_at IS NULL`,
-    [
-      input.amount,
-      input.categoryId,
-      input.methodId,
-      input.occurredOn,
-      input.memo || null,
-      input.id,
-      BOOK_ID,
-    ],
-  );
-  refresh();
+  return run(async () => {
+    const e = parseEntryInput(input);
+    await updateEntryRow(db, { ...e, id: parseId(input.id, '기록') });
+    refresh();
+  });
 }
 
 /** 삭제는 소프트 삭제다. 되돌리기가 되어야 하고, 상대가 지운 것도 복구해야 한다 */
 export async function deleteEntry(id: number) {
   await requireUser();
-  await execute(`UPDATE entry SET deleted_at = NOW() WHERE id = ? AND book_id = ?`, [id, BOOK_ID]);
-  refresh();
+  return run(async () => {
+    await setEntryDeleted(db, parseId(id, '기록'), true);
+    refresh();
+  });
 }
 
 export async function restoreEntry(id: number) {
   await requireUser();
-  await execute(`UPDATE entry SET deleted_at = NULL WHERE id = ? AND book_id = ?`, [id, BOOK_ID]);
-  refresh();
+  return run(async () => {
+    await setEntryDeleted(db, parseId(id, '기록'), false);
+    refresh();
+  });
 }
 
 // ── 월 계획 ─────────────────────────────────────────────────
@@ -108,17 +171,13 @@ export async function restoreEntry(id: number) {
  */
 export async function setItemAmount(itemId: number, ym: string, amount: number) {
   await requireUser();
-  if (!isYm(ym)) throw new Error('잘못된 월입니다');
-  const value = Math.max(0, Math.round(amount));
-
-  // 그 달에 '이 달만' 예외가 걸려 있었다면 거둔다. 방금 한 편집이 더 나중의 뜻이다
-  await execute(`DELETE FROM plan_override WHERE item_id = ? AND ym = ?`, [itemId, ym]);
-  await execute(
-    `INSERT INTO plan_amount (item_id, from_ym, amount) VALUES (?, ?, ?)
-       ON DUPLICATE KEY UPDATE amount = VALUES(amount)`,
-    [itemId, ym, value],
-  );
-  refresh();
+  return run(async () => {
+    const month = parseYm(ym);
+    const value = planAmount(amount);
+    const id = parseId(itemId, '항목');
+    await transaction((tx) => writeItemAmount(tx, id, month, value));
+    refresh();
+  });
 }
 
 export async function saveItem(input: {
@@ -136,102 +195,50 @@ export async function saveItem(input: {
   ym: string;
 }) {
   await requireUser();
-  if (!isYm(input.ym)) throw new Error('잘못된 월입니다');
-  const amount = Math.max(0, Math.round(input.amount));
-
-  let id = input.id;
-  if (id === null) {
-    const next = await queryOne<{ n: number }>(
-      `SELECT COALESCE(MAX(sort_order), 0) + 10 AS n FROM plan_item WHERE group_id = ?`,
-      [input.groupId],
-    );
-    const res = await execute(
-      `INSERT INTO plan_item
-         (book_id, group_id, name, amount, pay_day, start_ym, end_ym, loan_id, accrues, memo, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        BOOK_ID,
-        input.groupId,
-        input.name,
-        amount,
-        input.payDay,
-        input.startYm,
-        input.endYm,
-        input.loanId,
-        input.accrues ? 1 : 0,
-        input.memo,
-        next?.n ?? 10,
-      ],
-    );
-    id = res.insertId;
-    // 새 항목의 금액도 시점을 남긴다. 넣은 달부터 적용된다
-    await execute(`INSERT INTO plan_amount (item_id, from_ym, amount) VALUES (?, ?, ?)`, [
-      id,
-      input.startYm && input.startYm < input.ym ? input.startYm : input.ym,
-      amount,
-    ]);
-  } else {
-    await execute(
-      `UPDATE plan_item
-          SET name = ?, pay_day = ?, start_ym = ?, end_ym = ?, loan_id = ?, accrues = ?, memo = ?
-        WHERE id = ? AND book_id = ?`,
-      [
-        input.name,
-        input.payDay,
-        input.startYm,
-        input.endYm,
-        input.loanId,
-        input.accrues ? 1 : 0,
-        input.memo,
-        id,
-        BOOK_ID,
-      ],
-    );
-    if (input.onlyThisMonth) {
-      await execute(
-        `INSERT INTO plan_override (item_id, ym, amount) VALUES (?, ?, ?)
-           ON DUPLICATE KEY UPDATE amount = VALUES(amount), skipped = 0`,
-        [id, input.ym, amount],
-      );
-    } else {
-      // 금액은 그 달부터 적용된다. 지난 달은 그대로 둔다
-      await execute(`DELETE FROM plan_override WHERE item_id = ? AND ym = ?`, [id, input.ym]);
-      await execute(
-        `INSERT INTO plan_amount (item_id, from_ym, amount) VALUES (?, ?, ?)
-           ON DUPLICATE KEY UPDATE amount = VALUES(amount)`,
-        [id, input.ym, amount],
-      );
-    }
-  }
-  refresh();
-  return id;
+  return run(async () => {
+    const item = parseItemInput(input);
+    const id = await transaction((tx) => writeItem(tx, item));
+    refresh();
+    return id;
+  });
 }
 
 /** 삭제 대신 아카이브한다. 항목을 지우면 과거 달에서도 사라지기 때문이다 */
 export async function archiveItem(itemId: number) {
   await requireUser();
-  await execute(`UPDATE plan_item SET archived_at = NOW() WHERE id = ? AND book_id = ?`, [
-    itemId,
-    BOOK_ID,
-  ]);
-  refresh();
+  return run(async () => {
+    await archiveItemRow(db, parseId(itemId, '항목'));
+    refresh();
+  });
+}
+
+/** 아카이브 되돌리기. 지운 뒤 5초 안에 누르는 '되돌리기'가 부른다 */
+export async function restoreItem(itemId: number) {
+  await requireUser();
+  return run(async () => {
+    await restoreItemRow(db, parseId(itemId, '항목'));
+    refresh();
+  });
 }
 
 export async function skipItemThisMonth(itemId: number, ym: string) {
   await requireUser();
-  if (!isYm(ym)) throw new Error('잘못된 월입니다');
-  await execute(
-    `INSERT INTO plan_override (item_id, ym, skipped) VALUES (?, ?, 1)
-       ON DUPLICATE KEY UPDATE skipped = 1`,
-    [itemId, ym],
-  );
-  refresh();
+  return run(async () => {
+    const month = parseYm(ym);
+    const id = parseId(itemId, '항목');
+    await transaction((tx) => setItemSkipped(tx, id, month));
+    refresh();
+  });
 }
 
 export async function clearOverride(itemId: number, ym: string) {
   await requireUser();
-  await execute(`DELETE FROM plan_override WHERE item_id = ? AND ym = ?`, [itemId, ym]);
-  refresh();
+  return run(async () => {
+    const month = parseYm(ym);
+    const id = parseId(itemId, '항목');
+    await transaction((tx) => deleteOverride(tx, id, month));
+    refresh();
+  });
 }
 
 export async function saveGroup(input: {
@@ -242,109 +249,61 @@ export async function saveGroup(input: {
   kind: 'income' | 'expense';
 }) {
   await requireUser();
-  const name = input.name.trim().slice(0, 12);
-  if (!name) throw new Error('이름을 넣어주세요');
-
-  if (input.isVariable) {
-    // 유동 예산 그룹은 하나뿐이다. 일 기록의 예산이 둘이 되면 홈 화면이 성립하지 않는다
-    await execute(`UPDATE plan_group SET is_variable = 0 WHERE book_id = ?`, [BOOK_ID]);
-  }
-
-  if (input.id === null) {
-    const next = await queryOne<{ n: number }>(
-      `SELECT COALESCE(MAX(sort_order), 0) + 10 AS n FROM plan_group WHERE book_id = ?`,
-      [BOOK_ID],
-    );
-    const res = await execute(
-      `INSERT INTO plan_group (book_id, kind, name, method_id, is_variable, rail, sort_order)
-       VALUES (?, ?, ?, ?, ?, 'save', ?)`,
-      [BOOK_ID, input.kind, name, input.methodId, input.isVariable ? 1 : 0, next?.n ?? 10],
-    );
-    // 그룹만 만들면 쓸 수 없다. 이름 없는 항목 하나로 시작한다(항목 줄 하나로 그려진다)
-    await execute(
-      `INSERT INTO plan_item (book_id, group_id, name, amount, sort_order) VALUES (?, ?, NULL, 0, 10)`,
-      [BOOK_ID, res.insertId],
-    );
-  } else {
-    await execute(
-      `UPDATE plan_group SET name = ?, method_id = ?, is_variable = ? WHERE id = ? AND book_id = ?`,
-      [name, input.methodId, input.isVariable ? 1 : 0, input.id, BOOK_ID],
-    );
-  }
-  refresh();
+  return run(async () => {
+    const group = parseGroupInput(input);
+    await transaction((tx) => writeGroup(tx, group));
+    refresh();
+  });
 }
 
 export async function archiveGroup(groupId: number) {
   await requireUser();
-  await execute(`UPDATE plan_group SET archived_at = NOW() WHERE id = ? AND book_id = ?`, [
-    groupId,
-    BOOK_ID,
-  ]);
-  refresh();
+  return run(async () => {
+    await archiveGroupRow(db, parseId(groupId, '그룹'));
+    refresh();
+  });
+}
+
+/** 그룹 아카이브 되돌리기 */
+export async function restoreGroup(groupId: number) {
+  await requireUser();
+  return run(async () => {
+    await restoreGroupRow(db, parseId(groupId, '그룹'));
+    refresh();
+  });
 }
 
 // ── 지급 수단 ───────────────────────────────────────────────
 
 export async function saveMethod(input: { id: number | null; name: string }) {
   await requireUser();
-  const name = input.name.trim().slice(0, 12);
-  if (!name) throw new Error('이름을 넣어주세요');
-
-  if (input.id === null) {
-    const next = await queryOne<{ n: number }>(
-      `SELECT COALESCE(MAX(sort_order), 0) + 10 AS n FROM method WHERE book_id = ?`,
-      [BOOK_ID],
-    );
-    await execute(`INSERT INTO method (book_id, name, sort_order) VALUES (?, ?, ?)`, [
-      BOOK_ID,
-      name,
-      next?.n ?? 10,
-    ]);
-  } else {
-    await execute(`UPDATE method SET name = ? WHERE id = ? AND book_id = ?`, [
-      name,
-      input.id,
-      BOOK_ID,
-    ]);
-  }
-  refresh();
+  return run(async () => {
+    const method = {
+      id: input.id === null ? null : parseId(input.id, '지급 수단'),
+      name: parseName(input.name, 12),
+    };
+    await transaction((tx) => writeMethod(tx, method));
+    refresh();
+  });
 }
 
-/**
- * 쓰는 곳이 없을 때만 지운다.
- *
- * 그룹이나 항목이 참조하고 있으면 지울 수 없다 - 카드 이름을 지우면 그 그룹이
- * 어디서 빠져나가는 돈인지 알 수 없게 된다. 이름만 바꾸면 되는 경우가 대부분이다.
- */
+/** 쓰는 곳(그룹·기록)이 없을 때만 지운다. 이유는 lib/writes.ts의 removeMethod */
 export async function deleteMethod(id: number) {
   await requireUser();
-  const used = await queryOne<{ n: number }>(
-    `SELECT (SELECT COUNT(*) FROM plan_group WHERE method_id = ?)
-          + (SELECT COUNT(*) FROM plan_item  WHERE method_id = ?) AS n`,
-    [id, id],
-  );
-  if ((used?.n ?? 0) > 0) throw new Error('이 수단을 쓰는 그룹이 있어 지울 수 없습니다');
-  await execute(`DELETE FROM method WHERE id = ? AND book_id = ?`, [id, BOOK_ID]);
-  refresh();
+  return run(async () => {
+    const methodId = parseId(id, '지급 수단');
+    await transaction((tx) => removeMethod(tx, methodId));
+    refresh();
+  });
 }
 
 export async function moveMethod(id: number, dir: -1 | 1) {
   await requireUser();
-  const me = await queryOne<{ sort_order: number }>(
-    `SELECT sort_order FROM method WHERE id = ? AND book_id = ?`,
-    [id, BOOK_ID],
-  );
-  if (!me) return;
-  const neighbor = await queryOne<{ id: number; sort_order: number }>(
-    `SELECT id, sort_order FROM method
-      WHERE book_id = ? AND sort_order ${dir < 0 ? '<' : '>'} ?
-      ORDER BY sort_order ${dir < 0 ? 'DESC' : 'ASC'} LIMIT 1`,
-    [BOOK_ID, me.sort_order],
-  );
-  if (!neighbor) return;
-  await execute(`UPDATE method SET sort_order = ? WHERE id = ?`, [neighbor.sort_order, id]);
-  await execute(`UPDATE method SET sort_order = ? WHERE id = ?`, [me.sort_order, neighbor.id]);
-  refresh();
+  return run(async () => {
+    const methodId = parseId(id, '지급 수단');
+    await transaction((tx) => reorder(tx, 'method', methodId, dir < 0 ? -1 : 1));
+    refresh();
+  });
 }
 
 // ── 대출 ────────────────────────────────────────────────────
@@ -357,69 +316,51 @@ export async function moveMethod(id: number, dir: -1 | 1) {
  */
 export async function saveFlatLoan(input: { id: number; balance: number; monthly: number }) {
   await requireUser();
-  if (!Number.isInteger(input.balance) || input.balance < 0) throw new Error('원금을 넣어주세요');
-  if (!Number.isInteger(input.monthly) || input.monthly < 0) throw new Error('이자를 넣어주세요');
-  await execute(
-    `UPDATE loan SET balance = ?, monthly = ?
-      WHERE id = ? AND book_id = ?
-        AND NOT EXISTS (SELECT 1 FROM loan_schedule s WHERE s.loan_id = loan.id)`,
-    [input.balance, input.monthly, input.id, BOOK_ID],
-  );
-  refresh();
+  return run(async () => {
+    const loan = {
+      id: parseId(input.id, '대출'),
+      balance: nonNegativeInt(input.balance, '원금을 넣어주세요'),
+      monthly: nonNegativeInt(input.monthly, '이자를 넣어주세요'),
+    };
+    await writeFlatLoan(db, loan);
+    refresh();
+  });
+}
+
+/**
+ * 한 대출의 상환표 전체. 대출 화면은 이번 달 주변만 받고, '전체 보기'를 누를 때 이것을 부른다 -
+ * 480회차를 매번 내려보내지 않는다.
+ */
+export async function fetchLoanSchedule(loanId: number) {
+  await requireUser();
+  return run(async () => {
+    return getLoanSchedule(parseId(loanId, '대출'));
+  });
 }
 
 // ── 카테고리 ────────────────────────────────────────────────
 
 export async function saveCategory(input: { id: number | null; name: string; hidden: boolean }) {
   await requireUser();
-  const name = input.name.trim().slice(0, 10);
-  if (!name) throw new Error('이름을 넣어주세요');
-
-  if (input.id === null) {
-    const next = await queryOne<{ n: number }>(
-      `SELECT COALESCE(MAX(sort_order), 0) + 10 AS n
-         FROM category WHERE book_id = ? AND is_fallback = 0`,
-      [BOOK_ID],
-    );
-    await execute(`INSERT INTO category (book_id, name, sort_order) VALUES (?, ?, ?)`, [
-      BOOK_ID,
-      name,
-      next?.n ?? 10,
-    ]);
-  } else {
-    const row = await queryOne<{ is_fallback: 0 | 1 }>(
-      `SELECT is_fallback FROM category WHERE id = ? AND book_id = ?`,
-      [input.id, BOOK_ID],
-    );
-    // '기타'는 숨길 수 없다. 다른 카테고리를 숨길 때 갈 곳이 필요하다
-    const hidden = row?.is_fallback ? false : input.hidden;
-    await execute(
-      `UPDATE category SET name = ?, hidden_at = ${hidden ? 'COALESCE(hidden_at, NOW())' : 'NULL'}
-        WHERE id = ? AND book_id = ?`,
-      [name, input.id, BOOK_ID],
-    );
-  }
-  refresh();
+  return run(async () => {
+    const category = {
+      id: input.id === null ? null : parseId(input.id, '카테고리'),
+      name: parseName(input.name, 10),
+      hidden: input.hidden === true,
+    };
+    await transaction((tx) => writeCategory(tx, category));
+    refresh();
+  });
 }
 
-/** 순서 이동. 앞뒤 카테고리와 sort_order를 맞바꾼다 */
+/** 순서 이동. 이유는 lib/writes.ts의 reorder */
 export async function moveCategory(id: number, dir: -1 | 1) {
   await requireUser();
-  const me = await queryOne<{ sort_order: number; is_fallback: 0 | 1 }>(
-    `SELECT sort_order, is_fallback FROM category WHERE id = ? AND book_id = ?`,
-    [id, BOOK_ID],
-  );
-  if (!me || me.is_fallback) return;
-  const neighbor = await queryOne<{ id: number; sort_order: number }>(
-    `SELECT id, sort_order FROM category
-      WHERE book_id = ? AND is_fallback = 0 AND sort_order ${dir < 0 ? '<' : '>'} ?
-      ORDER BY sort_order ${dir < 0 ? 'DESC' : 'ASC'} LIMIT 1`,
-    [BOOK_ID, me.sort_order],
-  );
-  if (!neighbor) return;
-  await execute(`UPDATE category SET sort_order = ? WHERE id = ?`, [neighbor.sort_order, id]);
-  await execute(`UPDATE category SET sort_order = ? WHERE id = ?`, [me.sort_order, neighbor.id]);
-  refresh();
+  return run(async () => {
+    const categoryId = parseId(id, '카테고리');
+    await transaction((tx) => reorder(tx, 'category', categoryId, dir < 0 ? -1 : 1));
+    refresh();
+  });
 }
 
 // ── 일정 (연결 해제) ────────────────────────────────────────
@@ -434,16 +375,11 @@ export async function moveCategory(id: number, dir: -1 | 1) {
  */
 export async function disconnectCalendar(id: number) {
   await requireUser();
-  await execute(`DELETE FROM calendar_event WHERE source_id = ?`, [id]);
-  await execute(
-    `UPDATE calendar_source
-        SET credential = NULL, account = NULL, synced_at = NULL, sync_error = NULL,
-            archived_at = UTC_TIMESTAMP()
-      WHERE id = ? AND book_id = ?`,
-    [id, BOOK_ID],
-  );
-  for (const p of pathsOf(SCHEDULE)) revalidatePath(p);
-  revalidatePath('/schedule/settings');
+  return run(async () => {
+    const sourceId = parseId(id, '캘린더');
+    await transaction((tx) => disconnectSource(tx, sourceId));
+    refreshArea(SCHEDULE);
+  });
 }
 
 /**
@@ -455,15 +391,16 @@ export async function disconnectCalendar(id: number) {
  */
 export async function renameCalendar(id: number, owner: string) {
   await requireUser();
-  const name = owner.trim().slice(0, 12);
-  if (!name) return;
-  await execute(`UPDATE calendar_source SET owner = ? WHERE id = ? AND book_id = ?`, [
-    name,
-    id,
-    BOOK_ID,
-  ]);
-  for (const p of pathsOf(SCHEDULE)) revalidatePath(p);
-  revalidatePath('/schedule/settings');
+  return run(async () => {
+    const name = typeof owner === 'string' ? owner.trim().slice(0, 12) : '';
+    if (!name) return;
+    await db.execute(`UPDATE calendar_source SET owner = ? WHERE id = ? AND book_id = ?`, [
+      name,
+      parseId(id, '캘린더'),
+      BOOK_ID,
+    ]);
+    refreshArea(SCHEDULE);
+  });
 }
 
 /**
@@ -481,40 +418,61 @@ export async function renameCalendar(id: number, owner: string) {
  */
 export async function connectNaver(id: string, password: string, owner: string) {
   await requireUser();
-  const account = id.trim();
-  const pw = password.trim();
-  const name = owner.trim().slice(0, 12) || account;
-  if (!account || !pw) throw new Error('아이디와 앱 비밀번호를 넣어주세요');
+  return run(async () => {
+    const account = parseText(id, 190, '아이디');
+    const pw = parseText(password, 100, '앱 비밀번호');
+    if (!account || !pw) throw new InputError('아이디와 앱 비밀번호를 넣어주세요');
+    // 이름은 화면 라벨일 뿐이라 자른다. 비면 아이디를 쓴다
+    const name =
+      (typeof owner === 'string' ? [...owner.trim()].slice(0, 12).join('') : '') || account;
 
-  // 먼저 붙어본다. 실패하면 아무것도 저장하지 않는다
-  await findCalendars({ id: account, password: pw });
+    // 먼저 붙어본다. 실패하면 아무것도 저장하지 않는다. 그 실패는 사용자가 고칠 일이다
+    // (아이디·앱 비밀번호가 틀렸거나 CalDAV가 꺼져 있다) - 문구를 그대로 돌려준다
+    try {
+      await findCalendars({ id: account, password: pw });
+    } catch (err) {
+      throw new InputError(err instanceof Error ? err.message : '네이버에 연결하지 못했습니다');
+    }
 
-  const existing = await queryOne<{ id: number }>(
-    `SELECT id FROM calendar_source WHERE book_id = ? AND provider = 'naver' AND account = ?`,
-    [BOOK_ID, account],
-  );
-
-  const credential = JSON.stringify({ id: account, password: pw });
-  if (existing) {
-    await execute(
-      `UPDATE calendar_source
-          SET credential = ?, archived_at = NULL, sync_error = NULL, synced_at = NULL
-        WHERE id = ?`,
-      [credential, existing.id],
+    const credential = JSON.stringify({ id: account, password: pw });
+    await transaction((tx) =>
+      upsertSource(tx, { provider: 'naver', account, owner: name, credential }),
     );
-  } else {
-    const n = await queryOne<{ c: number }>(
-      `SELECT COUNT(*) AS c FROM calendar_source WHERE book_id = ?`,
-      [BOOK_ID],
-    );
-    const i = Number(n?.c ?? 0);
-    await execute(
-      `INSERT INTO calendar_source (book_id, owner, provider, account, credential, color, sort_order)
-       VALUES (?, ?, 'naver', ?, ?, ?, ?)`,
-      [BOOK_ID, name, account, credential, CAL_COLORS[i % CAL_COLORS.length], i * 10],
-    );
-  }
 
-  for (const p of pathsOf(SCHEDULE)) revalidatePath(p);
-  revalidatePath('/schedule/settings');
+    refreshArea(SCHEDULE);
+  });
+}
+
+// ── 서비스 ──────────────────────────────────────────────────
+
+/**
+ * 영역의 순서와 숨기기. `order`는 slug를 보이는 순서대로, `hidden`은 숨길 slug.
+ * 표(lib/areas.ts)에 없는 slug는 받지 않는다. 전부 숨기면 허브에 아무것도 없으므로 막는다.
+ */
+export async function saveAreaPref(order: string[], hidden: string[]) {
+  await requireUser();
+  return run(async () => {
+    const known = new Set(AREAS.map((a) => a.slug));
+    if (!Array.isArray(order) || !Array.isArray(hidden)) throw new InputError('잘못된 영역입니다');
+    for (const slug of [...order, ...hidden]) {
+      if (typeof slug !== 'string' || !known.has(slug)) throw new InputError('잘못된 영역입니다');
+    }
+    if (new Set(order).size !== order.length) throw new InputError('잘못된 영역입니다');
+    // order에 빠진 영역은 표의 순서로 뒤에 붙인다
+    const full = [...order, ...AREAS.map((a) => a.slug).filter((s) => !order.includes(s))];
+    const hide = new Set(hidden);
+    if (full.every((s) => hide.has(s))) throw new InputError('영역을 하나는 남겨주세요');
+    await transaction((tx) =>
+      writeAreaPrefs(
+        tx,
+        full.map((slug) => ({ slug, hidden: hide.has(slug) })),
+      ),
+    );
+    revalidatePath('/', 'layout');
+  });
+}
+
+/** 로그아웃. 세션 쿠키를 지우고 로그인 화면으로 보낸다 */
+export async function signOut() {
+  await authSignOut({ redirectTo: '/login' });
 }

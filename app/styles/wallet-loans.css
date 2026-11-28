@@ -1,0 +1,237 @@
+/* ── 대출 (/wallet/loans) ────────────────────────────────
+   결론은 이번 달 상환. 카드는 숫자 셋, 표는 펼칠 때만 12회 */
+
+.loans {
+  gap: var(--gap-list);
+}
+.loans > .ui-card:first-child {
+  margin-bottom: 16px;
+}
+.ln-card {
+  scroll-margin-top: calc(var(--topbar-h) + 8px);
+}
+.ln-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.ln-name {
+  margin: 0;
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 700;
+}
+.ln-count {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.ln-prog {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+.ln-prog .ui-progress {
+  flex: 1;
+}
+.ln-prog > span {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+
+/* 숫자 셋(둘). 회색 상자 안에 라벨과 값 */
+.ln-boxes {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+.ln-boxes.is-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+.ln-boxes.is-2 {
+  grid-template-columns: repeat(2, 1fr);
+}
+.ln-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 10px 10px 9px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.ln-box-k {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.ln-box-v {
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ln-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--tap);
+  margin: 4px 0 -12px -4px;
+  padding: 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+
+/* 회차 표. 다섯 열이 360px 안에 들어간다 - 가로 스크롤을 두지 않는다 */
+.ln-table {
+  width: 100%;
+  margin-top: 16px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 13px;
+  line-height: 18px;
+}
+.ln-table .c-seq {
+  width: 30px;
+}
+.ln-table .c-date {
+  width: 54px;
+}
+.ln-table .c-total {
+  width: 70px;
+}
+.ln-table .c-int {
+  width: 64px;
+}
+.ln-table th,
+.ln-table td {
+  padding: 7px 0;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.ln-table th:first-child,
+.ln-table td:first-child {
+  text-align: left;
+}
+.ln-table thead th {
+  /* 전체 표를 내려도 열 이름이 보인다. 카드에 overflow가 없어서 화면 기준으로 붙는다 */
+  position: sticky;
+  top: var(--topbar-h);
+  z-index: 1;
+  background: var(--surface);
+  padding-top: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-3);
+  border-bottom: 1px solid var(--line);
+}
+.ln-table tbody td {
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-2);
+}
+.ln-table tr.is-now td {
+  background: var(--accent-soft);
+  color: var(--ink);
+  font-weight: 700;
+}
+.ln-table tr.is-now td:first-child {
+  border-radius: 8px 0 0 8px;
+  padding-left: 6px;
+}
+.ln-table tr.is-now td:last-child {
+  border-radius: 0 8px 8px 0;
+  padding-right: 6px;
+}
+.ln-table td.is-shift {
+  color: var(--accent-ink);
+}
+.ln-table tbody tr.ln-year td {
+  padding: 12px 0 4px;
+  border-bottom: 0;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-3);
+}
+.ln-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--tap);
+  margin-bottom: -8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.ln-note.is-sticky {
+  position: sticky;
+  bottom: calc(var(--nav-h) + 8px);
+  z-index: 1;
+  margin: 8px -8px -8px;
+  padding: 0 8px 0 12px;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: var(--e-3);
+}
+.ln-note button {
+  height: var(--tap);
+  padding: 0 4px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--accent-ink);
+}
+
+/* 만기일시 카드. 카드 전체가 시트를 여는 버튼이다 */
+.ln-flat-btn {
+  display: block;
+  width: 100%;
+  padding: var(--card-pad);
+  text-align: left;
+  border-radius: var(--r-lg);
+}
+.ln-flat-btn:active {
+  background: var(--surface-press);
+}
+.ln-flat-btn > span {
+  display: flex;
+}
+.ln-flat-btn > .ln-boxes {
+  display: grid;
+}
+.ln-flat-note {
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-3);
+}
+
+/* 시트 */
+.ln-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 4px;
+}
+.ln-sheetfoot {
+  display: grid;
+  grid-template-columns: 2fr 3fr;
+  gap: 8px;
+  padding-top: 12px;
+}
+.ln-error {
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--neg);
+}

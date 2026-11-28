@@ -1,7 +1,10 @@
 name: CI
 
-# PR과 master push에서 타입·린트·빌드만 본다. 테스트는 아직 없다.
-# DB에 붙지 않으므로 터널이나 시크릿이 필요 없다.
+# PR과 master push에서 타입·린트·테스트·빌드를 본다.
+#
+# 테스트의 db 프로젝트는 아래 services의 MySQL 8.4(빈 DB)에 붙는다. 운영 DB와 무관하다 -
+# 하네스가 그 DB를 지우고 migrations/*.sql 로 다시 만든다. 터널이나 시크릿이 필요 없다.
+# CI에서는 테스트 DB에 못 붙으면 건너뛰지 않고 실패한다(tests/db/global-setup.ts).
 
 on:
   pull_request:
@@ -11,6 +14,21 @@ on:
 jobs:
   check:
     runs-on: ubuntu-latest
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: test
+          MYSQL_DATABASE: home_test
+        ports:
+          - 13307:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -ptest"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+
     steps:
       - uses: actions/checkout@v7
 
@@ -26,6 +44,11 @@ jobs:
 
       - name: Lint
         run: npm run lint
+
+      - name: Test
+        run: npm run test:coverage
+        env:
+          TEST_DATABASE_URL: mysql://root:test@127.0.0.1:13307/home_test
 
       - name: Build
         run: npm run build

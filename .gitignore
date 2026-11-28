@@ -42,6 +42,9 @@ Thumbs.db
 *.swp
 *.swo
 
+# next dev가 저절로 만드는 에이전트 안내. 같은 내용이 CLAUDE.md 끝에 있다
+AGENTS.md
+
 # OMC / 에이전트 작업 디렉터리
 .omc/
 skills-lock.json
