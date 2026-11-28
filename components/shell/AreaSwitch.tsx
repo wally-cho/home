@@ -14,7 +14,8 @@ import { Wordmark } from './Wordmark';
  * 영역이 하나여도 나온다 - 허브라는 두 번째 목적지가 언제나 있다.
  *
  * 시트: 맨 위 `home` 줄(허브로), 그 아래 영역 타일 4열 격자(서비스 설정의 순서),
- * 맨 아래 `영역 순서 바꾸기 ›`. 타일에 상태 줄을 넣지 않는다 - 상태는 허브의 일이고,
+ * 맨 아래 `서비스 설정 ›`(구성원 이름·색과 영역 순서가 거기 있다 - 영역 순서만 말하면 이름·색을
+ * 바꾸러 가는 사람이 누르지 않는다). 타일에 상태 줄을 넣지 않는다 - 상태는 허브의 일이고,
  * 스위치는 빨리 고르는 곳이라 글자가 적어야 한다.
  */
 export function AreaSwitch({
@@ -117,7 +118,7 @@ function SwitchBody({
         ))}
       </div>
       <Link href="/settings" replace className="ui-switch-more" onClick={go}>
-        영역 순서 바꾸기 ›
+        서비스 설정 ›
       </Link>
     </>
   );

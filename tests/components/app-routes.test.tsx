@@ -64,6 +64,9 @@ vi.mock('@/lib/area-prefs', async (orig) => ({
   getAreaPrefs: m.getAreaPrefs,
 }));
 vi.mock('@/lib/hub', () => ({ getHubCard: m.getHubCard }));
+vi.mock('@/lib/members', () => ({
+  getMembersCached: async () => [{ kakao_id: 'u1', name: '가람', hue: 0, sort_order: 10 }],
+}));
 vi.mock('@/lib/actions', () => ({ saveAreaPref: vi.fn(), signOut: vi.fn() }));
 vi.mock('@/lib/categories', () => ({
   getVisibleCategories: m.getVisibleCategories,
@@ -247,7 +250,7 @@ describe('area layouts', () => {
   it('falls back to the table order when the area order cannot be read', async () => {
     m.getVisibleAreas.mockRejectedValue(new Error('no table'));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(await visibleSlugs()).toEqual(['wallet', 'schedule']);
+    expect(await visibleSlugs()).toEqual(['wallet', 'todo', 'schedule']);
   });
 });
 
@@ -307,8 +310,10 @@ describe('hub page', () => {
     m.getVisibleAreas.mockRejectedValue(new Error('x'));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const el = await HubPage();
-    const hub = propsOf(propsOf(el).children).children as ReactElement<Props>;
-    expect((hub.props.areas as unknown[]).length).toBe(2);
+    // 빠른 실행 시트 호스트(기록·할 일)를 지나 허브까지 내려간다
+    let node = propsOf(el).children as ReactElement<Props>;
+    while (node.type !== Hub) node = node.props.children as ReactElement<Props>;
+    expect((node.props.areas as unknown[]).length).toBe(3);
   });
 });
 
@@ -327,7 +332,10 @@ describe('service settings page', () => {
     expect(settings.props.areas).toEqual([
       { slug: 'schedule', hidden: true },
       { slug: 'wallet', hidden: false },
+      { slug: 'todo', hidden: false },
     ]);
+    expect(settings.props.members).toEqual([{ kakao_id: 'u1', name: '가람', hue: 0 }]);
+    expect(settings.props.me).toBe('u1');
     expect(settings.props.userName).toBe('가람');
     expect(settings.props.version).toBe('v817ef01');
     vi.unstubAllEnvs();

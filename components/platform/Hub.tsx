@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import Link from 'next/link';
+import { currentUser } from '@/auth';
 import { getHubCard } from '@/lib/hub';
 import { dowOf } from '@/lib/month';
 import type { Area } from '@/lib/areas';
@@ -16,7 +17,10 @@ export function areaEntryHref(area: Area, ym: string): string {
 
 /** 카드 하나. 요약은 영역마다 따로 기다린다 - 한 영역이 허브 전체를 막지 않는다 */
 export async function HubCardLoader({ area, ym }: { area: Area; ym: string }) {
-  const summary = area.summary ? await getHubCard(area.slug) : null;
+  // 보는 사람을 넘겨야 할 일 카드가 담당을 `나`로 부른다
+  const summary = area.summary
+    ? await getHubCard(area.slug, { viewer: await currentUser() })
+    : null;
   return <HubCard area={area} summary={summary} href={areaEntryHref(area, ym)} />;
 }
 

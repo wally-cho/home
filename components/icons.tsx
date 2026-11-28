@@ -7,6 +7,13 @@
 import type { IconKey } from '@/lib/areas';
 
 export const ICONS: Record<IconKey, React.ReactNode> = {
+  check: (
+    <>
+      <path d="M3 3h18v18H3z" />
+      <path d="M7.5 12.5l3 3 6-7" />
+    </>
+  ),
+  archive: <path d="M4 7h16v13H4zM3 4h18v3H3zM10 11h4" />,
   home: <path d="M4 11l8-7 8 7v8a1 1 0 01-1 1h-4v-6H9v6H5a1 1 0 01-1-1z" />,
   wallet: <path d="M4 7h14a2 2 0 012 2v9a2 2 0 01-2 2H4zM4 7V6a2 2 0 012-2h10M16 13h2" />,
   gauge: <path d="M4 16a8 8 0 1116 0M12 16l4-5" />,

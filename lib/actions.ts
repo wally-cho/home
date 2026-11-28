@@ -3,10 +3,21 @@
 import { revalidatePath } from 'next/cache';
 import { db, transaction, BOOK_ID } from './db';
 import { currentUser, signOut as authSignOut } from '@/auth';
-import { AREAS, WALLET, SCHEDULE, pathsOf, type Area } from './areas';
+import { AREAS, WALLET, SCHEDULE, TODO, pathsOf, type Area } from './areas';
 import { findCalendars } from './caldav';
 import { disconnectSource, upsertSource } from './calendar';
 import { getLoanSchedule } from './loans';
+import { allowedIds, MEMBER_NAME_MAX, writeMember } from './members';
+import { PERSON_COLORS } from './people';
+import { today } from './month';
+import {
+  addTodoRow,
+  completeTodoRow,
+  recompleteTodoRow,
+  reopenTodoRow,
+  setTodoDeleted,
+  updateTodoRow,
+} from './todo';
 import type { ActionResult } from './result';
 import {
   InputError,
@@ -17,6 +28,7 @@ import {
   parseGroupInput,
   parseId,
   parseItemInput,
+  parseTodoInput,
   planAmount,
   ym as parseYm,
 } from './validate';
@@ -104,6 +116,10 @@ function refreshArea(area: Area) {
 
 function refresh() {
   refreshArea(WALLET);
+}
+
+function refreshTodo() {
+  refreshArea(TODO);
 }
 
 // ── 생활비 기록 ─────────────────────────────────────────────
@@ -475,4 +491,144 @@ export async function saveAreaPref(order: string[], hidden: string[]) {
 /** 로그아웃. 세션 쿠키를 지우고 로그인 화면으로 보낸다 */
 export async function signOut() {
   await authSignOut({ redirectTo: '/login' });
+}
+
+// ── 할 일 ───────────────────────────────────────────────────
+
+type TodoFields = {
+  title: string;
+  memo?: string | null;
+  /** 카카오 회원번호. null = 같이 */
+  assignee?: string | null;
+  dueOn?: string | null;
+  repeatRule?: string | null;
+};
+
+/** 할 일을 넣는다. 제목만 있으면 `같이 · 기한 없음`으로 들어간다. 새 id를 돌려준다 */
+export async function addTodo(input: TodoFields) {
+  const who = await requireUser();
+  return run(async () => {
+    const t = parseTodoInput(input, allowedIds(), today().ymd);
+    const id = await transaction((tx) => addTodoRow(tx, who, t));
+    refreshTodo();
+    return { id };
+  });
+}
+
+export async function updateTodo(input: TodoFields & { id: number }) {
+  await requireUser();
+  return run(async () => {
+    const id = parseId(input.id, '할 일');
+    const t = parseTodoInput(input, allowedIds(), today().ymd);
+    await transaction((tx) => updateTodoRow(tx, id, t));
+    refreshTodo();
+  });
+}
+
+/**
+ * 끝낸다. 반복이면 다음 회차를 같은 트랜잭션에서 만든다(lib/todo.ts의 nextDue).
+ * `{ nextId, nextDue, alreadyDone }`를 돌려준다 - 토스트 `분리수거 끝 · 다음 12/5 (목)`가 nextDue를
+ * 쓴다. alreadyDone이면(상대가 먼저 끝냈다) 아무것도 안 바뀌었으니 되돌리기를 띄우지 않는다.
+ * 5초 되돌리기는 reopenTodo를 부른다.
+ */
+export async function completeTodo(id: number) {
+  const who = await requireUser();
+  return run(async () => {
+    const todoId = parseId(id, '할 일');
+    const out = await transaction((tx) => completeTodoRow(tx, todoId, who, today().ymd));
+    refreshTodo();
+    return out;
+  });
+}
+
+/**
+ * 다시 연다. `{ repeatMoved, prevDoneAt, prevDoneBy }`를 돌려준다. 뒤의 둘은 되돌리기가
+ * recompleteTodo에 그대로 넘긴다. - 다음 회차를 이미 손댔으면 원래 줄은 반복 없이 열리고
+ * true다(토스트 `다시 열었습니다 · 반복은 다음 회차에 있습니다`). 손대지 않았으면 그 회차를 지우고
+ * 원래 줄을 반복째 연다. 이유는 lib/todo.ts의 reopenTodoRow
+ */
+export async function reopenTodo(id: number) {
+  await requireUser();
+  return run(async () => {
+    const todoId = parseId(id, '할 일');
+    const out = await transaction((tx) => reopenTodoRow(tx, todoId));
+    refreshTodo();
+    return out;
+  });
+}
+
+/**
+ * '다시 열기'의 되돌리기. reopenTodo가 돌려준 `prevDoneAt`·`prevDoneBy`를 넘기면 원래 끝낸
+ * 시각과 사람을 그대로 되살린다(새로 끝낸 것으로 바꾸지 않는다). 반복이 원래 줄에 남아 있었으면
+ * 다음 회차를 다시 만든다. `{ nextId, nextDue }`를 돌려준다.
+ */
+export async function recompleteTodo(id: number, prev: { doneAt: string; doneBy: string }) {
+  await requireUser();
+  return run(async () => {
+    const todoId = parseId(id, '할 일');
+    const doneAt = prev?.doneAt;
+    const doneBy = prev?.doneBy;
+    if (typeof doneAt !== 'string' || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(doneAt)) {
+      throw new InputError('되돌릴 수 없습니다');
+    }
+    if (typeof doneBy !== 'string' || !/^[0-9A-Za-z_-]{1,32}$/.test(doneBy)) {
+      throw new InputError('되돌릴 수 없습니다');
+    }
+    const out = await transaction((tx) =>
+      recompleteTodoRow(tx, todoId, { doneAt, doneBy }, today().ymd),
+    );
+    refreshTodo();
+    return out;
+  });
+}
+
+/** 지우기는 소프트 삭제다. 5초 되돌리기가 restoreTodo로 살린다 */
+export async function deleteTodo(id: number) {
+  await requireUser();
+  return run(async () => {
+    await setTodoDeleted(db, parseId(id, '할 일'), true);
+    refreshTodo();
+  });
+}
+
+export async function restoreTodo(id: number) {
+  await requireUser();
+  return run(async () => {
+    await setTodoDeleted(db, parseId(id, '할 일'), false);
+    refreshTodo();
+  });
+}
+
+/**
+ * 구성원의 이름·색을 바꾼다(서비스 설정). 허용 목록에 있는 번호만 받는다 - 이름·색은 표시용이고
+ * 누가 들어오는지는 여전히 환경변수가 정한다. 이름은 8자까지 자르고, 색은 사람색 번호(0~5)다.
+ * 할 일·허브 어디에나 나오므로 전부 다시 그린다.
+ */
+export async function saveMember(kakaoId: string, change: { name?: string; hue?: number }) {
+  await requireUser();
+  return run(async () => {
+    if (typeof kakaoId !== 'string' || !allowedIds().includes(kakaoId)) {
+      throw new InputError('구성원을 찾을 수 없습니다');
+    }
+    const clean: { name?: string; hue?: number } = {};
+    if (change?.name !== undefined) clean.name = parseName(change.name, MEMBER_NAME_MAX);
+    if (change?.hue !== undefined) {
+      const h = change.hue;
+      if (!Number.isInteger(h) || h < 0 || h >= PERSON_COLORS.length)
+        throw new InputError('잘못된 색입니다');
+      clean.hue = h;
+    }
+    await transaction((tx) => writeMember(tx, kakaoId, clean));
+    revalidatePath('/', 'layout');
+  });
+}
+
+/** 이름만 바꾼다(서비스 설정의 이름 칸). saveMember의 한 갈래 */
+export async function saveMemberName(kakaoId: string, name: string) {
+  return saveMember(kakaoId, { name });
+}
+
+/** 색만 바꾼다(서비스 설정의 색 견본). saveMember의 한 갈래 */
+export async function saveMemberColor(kakaoId: string, hue: number) {
+  return saveMember(kakaoId, { hue });
 }

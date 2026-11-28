@@ -1,4 +1,5 @@
 import { WalletEntryHost } from '../wallet/EntryHostServer';
+import { TodoHost } from '../todo/TodoHostServer';
 
 /**
  * 빠른 실행 시트의 등록부(서버). 영역 표의 `quick.sheet` 키 → 그 시트를 그리는 호스트.
@@ -12,6 +13,7 @@ export type QuickHost = (props: { ym?: string; children: React.ReactNode }) => R
 
 export const QUICK_HOSTS: Record<string, QuickHost> = {
   entry: WalletEntryHost,
+  todo: TodoHost,
 };
 
 /** 키 목록의 호스트를 겹쳐 감싼다. 등록되지 않은 키는 건너뛴다 */

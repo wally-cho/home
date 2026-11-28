@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AREAS,
   SCHEDULE,
+  TODO,
   WALLET,
   areaBySlug,
   areaOfPath,
@@ -62,6 +63,26 @@ describe('area table invariants', () => {
   });
 });
 
+describe('to-do area', () => {
+  it('comes second by default and has no month, no settings, two tabs around [+]', () => {
+    expect(AREAS.map((a) => a.slug)).toEqual(['wallet', 'todo', 'schedule']);
+    expect(TODO).toMatchObject({
+      axis: 'none',
+      settings: false,
+      hue: 'a4',
+      icon: 'check',
+      summary: true,
+    });
+    expect(TODO.tabs.map((t) => [t.seg, t.label])).toEqual([
+      ['', '요약'],
+      ['done', '끝낸 일'],
+    ]);
+    expect(TODO.quick).toEqual({ label: '할 일 추가', sheet: 'todo' });
+    expect(settingsHrefOf(TODO)).toBeNull();
+    expect(pathsOf(TODO)).toEqual(['/todo', '/todo/done']);
+  });
+});
+
 describe('contractErrors', () => {
   it('passes every registered area', () => {
     for (const a of AREAS) expect(contractErrors(a)).toEqual([]);
@@ -87,7 +108,7 @@ describe('areaBySlug', () => {
   });
 
   it('returns undefined for an unknown slug', () => {
-    expect(areaBySlug('todo')).toBeUndefined();
+    expect(areaBySlug('notes')).toBeUndefined();
   });
 
   it('returns undefined for null and undefined', () => {

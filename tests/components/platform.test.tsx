@@ -8,8 +8,14 @@ const m = vi.hoisted(() => ({
   getHubCard: vi.fn(),
   pathname: '/settings',
 }));
-vi.mock('@/lib/actions', () => ({ saveAreaPref: m.saveAreaPref, signOut: m.signOut }));
+vi.mock('@/lib/actions', () => ({
+  saveAreaPref: m.saveAreaPref,
+  signOut: m.signOut,
+  saveMemberName: vi.fn(),
+  saveMemberColor: vi.fn(),
+}));
 vi.mock('@/lib/hub', () => ({ getHubCard: m.getHubCard }));
+vi.mock('@/auth', () => ({ currentUser: async () => 'me' }));
 vi.mock('next/navigation', () => ({
   usePathname: () => m.pathname,
   useRouter: () => ({ push: vi.fn() }),
@@ -96,7 +102,8 @@ describe('Hub', () => {
   it('loads a summary only for areas that publish one', async () => {
     m.getHubCard.mockResolvedValue({ headline: 'h', tone: 'ok', lines: [] });
     const a = (await HubCardLoader({ area: WALLET, ym: '2026-11' })) as ReactElement<Props>;
-    expect(m.getHubCard).toHaveBeenCalledWith('wallet');
+    // 보는 사람을 넘긴다 - 할 일 카드가 담당을 `나`로 부른다
+    expect(m.getHubCard).toHaveBeenCalledWith('wallet', { viewer: 'me' });
     expect(a.props.href).toBe('/wallet?m=2026-11');
     expect(a.props.summary).toEqual({ headline: 'h', tone: 'ok', lines: [] });
     const quiet: Area = { ...SCHEDULE, summary: false };

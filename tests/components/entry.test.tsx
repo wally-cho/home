@@ -173,6 +173,36 @@ describe('EntrySheet', () => {
     expect(screen.getByRole('status')).toHaveTextContent('저장했습니다');
   });
 
+  it('adds one entry when 저장 or 이어서 기록 is hit twice in the same frame', async () => {
+    let finish: (v: unknown) => void = () => {};
+    actions.addEntry.mockReturnValueOnce(new Promise((r) => (finish = r)));
+    render(<Harness initial={{ ...base, amount: '8500' }} />);
+    const save = screen.getByRole('button', { name: '저장' });
+    const more = screen.getByRole('button', { name: '이어서 기록' });
+    // 한 act 안 = 다시 그리기 전에 들어온 탭들(busy가 아직 false인 프레임)
+    act(() => {
+      save.click();
+      save.click();
+      more.click();
+    });
+    expect(actions.addEntry).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ ok: true, data: { id: 5 } }));
+    await waitFor(() => expect(state()).toBeNull());
+
+    // 이어서 기록을 두 번 - 한 건, 끝나면 다시 넣을 수 있다
+    actions.addEntry.mockClear();
+    actions.addEntry.mockReturnValueOnce(new Promise((r) => (finish = r)));
+    const r = render(<Harness initial={{ ...base, amount: '3000' }} />);
+    const next = r.getAllByRole('button', { name: '이어서 기록' }).at(-1) as HTMLElement;
+    act(() => {
+      next.click();
+      next.click();
+    });
+    expect(actions.addEntry).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ ok: true, data: { id: 6 } }));
+    expect(await r.findByText('✓ 식비 3,000원')).toBeInTheDocument();
+  });
+
   it('keeps the sheet open on failure with the server message', async () => {
     // 예상된 실패는 던지지 않고 돌려준다(lib/result.ts)
     actions.addEntry.mockResolvedValue({ ok: false, error: '금액이 너무 큽니다' });

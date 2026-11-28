@@ -19,7 +19,16 @@ export type AreaHue = 'a0' | 'a1' | 'a2' | 'a3' | 'a4' | 'a5' | 'a6' | 'a7';
 
 /** components/icons.tsx 의 키 */
 export type IconKey =
-  'wallet' | 'gauge' | 'receipt' | 'sheet' | 'card' | 'calendar' | 'list' | 'home';
+  | 'wallet'
+  | 'gauge'
+  | 'receipt'
+  | 'sheet'
+  | 'card'
+  | 'calendar'
+  | 'list'
+  | 'home'
+  | 'check'
+  | 'archive';
 
 export type AreaTab = {
   /** 경로의 둘째 칸. 빈 문자열이면 영역의 첫 화면(= 요약) */
@@ -90,10 +99,30 @@ export const SCHEDULE: Area = {
 };
 
 /**
+ * 둘이 같이 보는 할 일 목록. 누가·언제까지만 붙이고 끝내면 체크한다.
+ * 달이 아니라 지금이라 월 축이 없고, 바꿀 것(구성원)은 서비스 설정에 있어 영역 설정이 없다
+ */
+export const TODO: Area = {
+  slug: 'todo',
+  name: '할 일',
+  icon: 'check',
+  hue: 'a4',
+  axis: 'none',
+  tabs: [
+    { seg: '', label: '요약', icon: 'check' },
+    { seg: 'done', label: '끝낸 일', icon: 'archive' },
+  ],
+  quick: { label: '할 일 추가', sheet: 'todo' },
+  summary: true,
+  settings: false,
+};
+
+/**
  * 기본 순서. 서비스 설정에서 바꾼 순서(DB `area_pref`, lib/area-prefs.ts)가 있으면 그것이 이긴다.
  * 순서가 곧 허브 카드·스위치 타일·빠른 실행 줄의 순서다
  */
-export const AREAS: Area[] = [WALLET, SCHEDULE];
+// 매일 여는 것이 앞이다
+export const AREAS: Area[] = [WALLET, TODO, SCHEDULE];
 
 /**
  * 영역 계약을 어긴 곳. 비어 있으면 지킨 것이다.

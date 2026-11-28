@@ -76,6 +76,9 @@ export function EntrySheet({
   const toast = useToast();
   const dateId = useId();
   const [busy, setBusy] = useState(false);
+  // busy는 다음 렌더에야 보인다. 한 프레임에 저장을 두 번 누르면(두 번 탭, Enter와 탭) 둘 다 false를
+  // 읽고 두 건이 들어간다
+  const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<'keys' | 'methods' | 'memo'>('keys');
   const [receipt, setReceipt] = useState<Receipt>(null);
@@ -173,7 +176,8 @@ export function EntrySheet({
   });
 
   const save = async (stay: boolean) => {
-    if (!ok || busy) return;
+    if (!ok || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     setError(null);
     let newId: number | null = null;
@@ -209,6 +213,7 @@ export function EntrySheet({
     } catch (e) {
       setError((e as Error).message || '저장하지 못했습니다');
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };
@@ -226,7 +231,8 @@ export function EntrySheet({
   };
 
   const remove = async () => {
-    if (!editing || busy) return;
+    if (!editing || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     const id = draft.id as number;
     const label = `${cat?.name ?? ''} ${won(amount)}원`;
@@ -244,6 +250,7 @@ export function EntrySheet({
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      inFlight.current = false;
       setBusy(false);
     }
   };

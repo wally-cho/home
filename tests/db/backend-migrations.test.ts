@@ -10,7 +10,7 @@ import { CAL_COLORS } from '@/lib/calendar';
 import { describeDb, idOf, itemIdOf, one, q } from './helpers';
 
 /**
- * 009~019가 실제로 막는가, 그리고 되돌리고 다시 걸 수 있는가.
+ * 009~022가 실제로 막는가, 그리고 되돌리고 다시 걸 수 있는가.
  *
  * 제약 검사는 하네스 DB(마이그레이션이 다 걸린 상태)에서 한다. 되돌리기와 018·019의
  * 멈춤 장치는 스키마를 바꾸므로 따로 만든 `<db>_mig` 스키마에서 한다 - 다른 테스트
@@ -116,6 +116,38 @@ describeDb('constraints from 009-012', () => {
     await q(
       `INSERT INTO category (book_id, name, sort_order, is_fallback) VALUES (2, '기타', 999, 1)`,
     );
+  });
+
+  it('member: hue 0..5 (person colors), a name, one row per person per book', async () => {
+    await rejects(`INSERT INTO member (kakao_id, name, hue) VALUES ('1', 'a', 6)`, [], 3819);
+    await rejects(`INSERT INTO member (kakao_id, name) VALUES ('1', '  ')`, [], 3819);
+    await q(`INSERT INTO member (kakao_id, name) VALUES ('1', 'a')`);
+    await rejects(`INSERT INTO member (kakao_id, name) VALUES ('1', 'b')`, [], 1062);
+  });
+
+  it('todo: only the three repeat shapes, a title, done_at and done_by together', async () => {
+    for (const r of ['yearly', 'weekly:7', 'monthly:0', 'monthly:33', 'daily '])
+      await rejects(`INSERT INTO todo (title, repeat_rule) VALUES ('t', ?)`, [r], 3819);
+    for (const r of ['daily', 'weekly:0', 'monthly:32'])
+      await q(`INSERT INTO todo (title, repeat_rule) VALUES ('t', ?)`, [r]);
+    await rejects(`INSERT INTO todo (title) VALUES ('  ')`, [], 3819);
+    await rejects(`INSERT INTO todo (title, done_at) VALUES ('t', NOW())`, [], 3819);
+    await rejects(`INSERT INTO todo (title, done_by) VALUES ('t', '111')`, [], 3819);
+  });
+
+  it('todo: deleting the next occurrence clears next_id on the one that made it', async () => {
+    const b = (await q(`INSERT INTO todo (title) VALUES ('다음 회차')`)) as unknown as {
+      insertId: number;
+    };
+    const a = (await q(`INSERT INTO todo (title, next_id) VALUES ('끝낸 회차', ?)`, [
+      b.insertId,
+    ])) as unknown as {
+      insertId: number;
+    };
+    await q(`DELETE FROM todo WHERE id = ?`, [b.insertId]);
+    expect(await one(`SELECT next_id FROM todo WHERE id = ?`, [a.insertId])).toEqual({
+      next_id: null,
+    });
   });
 
   it('area_pref keys on book and slug', async () => {

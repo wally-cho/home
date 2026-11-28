@@ -2,6 +2,8 @@ import 'server-only';
 import { db, BOOK_ID, type Db } from './db';
 import { getPlan, getUpcoming, totalsOf } from './plan';
 import { getSources } from './calendar';
+import { todoCounts } from './todo';
+import { memberRows } from './members';
 import { budgetState, man1, won } from './money';
 import { monthRange } from './month';
 
@@ -31,6 +33,8 @@ export type HubContext = {
   /** 오늘(KST). 테스트가 고정하려고 받는다 */
   now?: Date;
   db?: Db;
+  /** 보는 사람의 카카오 회원번호. 사람을 '나'로 부를 때 쓴다(할 일 카드). 없으면 이름으로 부른다 */
+  viewer?: string | null;
 };
 
 export type Summarizer = (ctx?: HubContext) => Promise<AreaSummary>;
@@ -202,10 +206,125 @@ export const scheduleSummary: Summarizer = async (ctx = {}) => {
   return { ...base, lines: lines.slice(0, 2), ...(alert ? { alert } : {}) };
 };
 
+const DOW_LONG = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
+const DOW_SHORT = ['일', '월', '화', '수', '목', '금', '토'];
+
+/** 다가오는 날의 이름. 이번 주(내일 ~ +6)는 `토요일`, 그 뒤는 `12/20 (일)` - 요약 화면과 같다 */
+function dayLabel(ymd: string, todayYmd: string): string {
+  const t = new Date(`${ymd}T00:00:00Z`);
+  const days = Math.round((t.getTime() - new Date(`${todayYmd}T00:00:00Z`).getTime()) / 86400000);
+  if (days === 1) return '내일';
+  if (days <= 6) return DOW_LONG[t.getUTCDay()];
+  return `${t.getUTCMonth() + 1}/${t.getUTCDate()} (${DOW_SHORT[t.getUTCDay()]})`;
+}
+
+/**
+ * 할 일 카드. 읽기만 한다. 개수는 **둘 다의 것**이다 - 허브는 집 전체의 지금을 보여준다.
+ *
+ *   밀린 일이 있음   `밀린 일 2건`(neg) · 보조 `오늘 3건` / 밀린 것과 오늘 것 중 앞의 제목 둘
+ *   오늘 할 일 있음  `오늘 할 일 3건`(ok) · 보조 제목 둘 / `나 1 · 나래 1 · 같이 1`
+ *   오늘은 없고 다가오는 것  `오늘 할 일 없음`(muted) · 보조 `다음: 토요일 장보기`
+ *   하나도 없음      `할 일 없음`(muted)
+ *
+ * 사람 나눔은 보는 사람(`ctx.viewer`)을 `나`로 부른다. 모르면 구성원 이름으로 부른다.
+ */
+export const todoSummary: Summarizer = async (ctx = {}) => {
+  const d = ctx.db ?? db;
+  const t = kst(ctx.now ?? new Date());
+  const [counts, due, next, members] = await Promise.all([
+    todoCounts(t.ymd, d),
+    // 밀린 것과 오늘 것. 기한 순(밀린 것이 먼저)
+    d.query<{ title: string; assignee: string | null; due_on: string }>(
+      `SELECT title, assignee, due_on FROM todo
+        WHERE book_id = ? AND deleted_at IS NULL AND done_at IS NULL AND due_on <= ?
+        ORDER BY due_on, id`,
+      [BOOK_ID, t.ymd],
+    ),
+    d.queryOne<{ title: string; due_on: string }>(
+      `SELECT title, due_on FROM todo
+        WHERE book_id = ? AND deleted_at IS NULL AND done_at IS NULL AND due_on > ?
+        ORDER BY due_on, id LIMIT 1`,
+      [BOOK_ID, t.ymd],
+    ),
+    memberRows(d),
+  ]);
+  const titles = clip(
+    due
+      .slice(0, 2)
+      .map((r) => r.title)
+      .join(' · '),
+    30,
+  );
+  const base = { href: '/todo' };
+
+  if (counts.overdue) {
+    const lines = [counts.today ? `오늘 ${counts.today}건` : null, titles].filter(
+      (x): x is string => !!x,
+    );
+    return { ...base, headline: `밀린 일 ${counts.overdue}건`, tone: 'neg', lines };
+  }
+  if (counts.today) {
+    // 사람 순서: 나 → 다른 구성원(구성원 sort_order 순) → 같이. 객체 키 순서에 기대지 않는다 -
+    // 회원번호는 숫자 문자열이라 JS가 키를 숫자 순으로 다시 늘어놓는다
+    const memberOrder = members.map((x) => x.kakao_id);
+    const names = Object.fromEntries(members.map((x) => [x.kakao_id, x.name]));
+    const who = new Map<string, { n: number; rank: number }>();
+    for (const r of due.filter((x) => x.due_on === t.ymd)) {
+      const k =
+        r.assignee === null
+          ? '같이'
+          : r.assignee === ctx.viewer
+            ? '나'
+            : (names[r.assignee] ?? '구성원');
+      const rank =
+        r.assignee === null
+          ? 1e6
+          : r.assignee === ctx.viewer
+            ? -1
+            : memberOrder.indexOf(r.assignee);
+      who.set(k, { n: (who.get(k)?.n ?? 0) + 1, rank });
+    }
+    const split = clip(
+      [...who.entries()]
+        .sort((a, b) => a[1].rank - b[1].rank)
+        .map(([k, v]) => `${k} ${v.n}`)
+        .join(' · '),
+      30,
+    );
+    return {
+      ...base,
+      headline: `오늘 할 일 ${counts.today}건`,
+      tone: 'ok',
+      lines: [titles, split],
+    };
+  }
+  if (next) {
+    return {
+      ...base,
+      headline: '오늘 할 일 없음',
+      tone: 'muted',
+      lines: [clip(`다음: ${dayLabel(next.due_on, t.ymd)} ${next.title}`, 30)],
+    };
+  }
+  return {
+    ...base,
+    headline: counts.open ? '오늘 할 일 없음' : '할 일 없음',
+    tone: 'muted',
+    lines: [],
+  };
+};
+
+/** 보조 줄은 30자 안이다. 넘으면 자르고 말줄임표를 붙인다(글자 단위) */
+function clip(s: string, max: number): string {
+  const chars = [...s];
+  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : s;
+}
+
 /** 영역 slug → 요약. 요약을 내는 영역만 여기 있다(`Area.summary`) */
 export const SUMMARIES: Record<string, Summarizer> = {
   wallet: walletSummary,
   schedule: scheduleSummary,
+  todo: todoSummary,
 };
 
 export const HUB_TIMEOUT_MS = 1500;

@@ -195,3 +195,58 @@ export function nonNegativeInt(v: unknown, msg: string): number {
 }
 
 export { id as parseId };
+
+/** 반복 규칙. 세 모양만 받는다 - daily · weekly:<0-6>(0 = 일요일) · monthly:<1-32>(32 = 말일) */
+export type RepeatRule = 'daily' | `weekly:${number}` | `monthly:${number}`;
+
+export function isRepeatRule(v: unknown): v is RepeatRule {
+  return typeof v === 'string' && /^(daily|weekly:[0-6]|monthly:([1-9]|[12][0-9]|3[0-2]))$/.test(v);
+}
+
+export interface TodoInput {
+  title: string;
+  memo: string | null;
+  /** 카카오 회원번호. null = 같이 */
+  assignee: string | null;
+  dueOn: string | null;
+  repeatRule: RepeatRule | null;
+}
+
+/**
+ * 할 일 입력. 담당은 허용 목록에 있는 사람이거나 null(같이)이어야 한다 - 목록에서 빠진 사람에게
+ * 맡기면 아무도 안 보는 할 일이 된다. `members`는 호출하는 쪽이 허용 목록에서 넘긴다.
+ *
+ * 반복에는 기준일이 필요하다. 기한 없이 반복을 고르면 기한을 오늘(`todayYmd`)로 채운다.
+ */
+export function parseTodoInput(
+  raw: {
+    title: unknown;
+    memo?: unknown;
+    assignee?: unknown;
+    dueOn?: unknown;
+    repeatRule?: unknown;
+  },
+  members: string[],
+  todayYmd: string,
+): TodoInput {
+  const title = text(raw.title, 60, '제목');
+  if (!title) fail('할 일을 적어주세요');
+  let assignee: string | null = null;
+  if (raw.assignee !== null && raw.assignee !== undefined && raw.assignee !== '') {
+    if (typeof raw.assignee !== 'string' || !members.includes(raw.assignee))
+      fail('담당을 다시 골라주세요');
+    assignee = raw.assignee;
+  }
+  let dueOn: string | null = null;
+  if (raw.dueOn !== null && raw.dueOn !== undefined && raw.dueOn !== '') {
+    if (!isYmd(raw.dueOn)) fail('잘못된 날짜입니다');
+    dueOn = raw.dueOn;
+  }
+  let repeatRule: RepeatRule | null = null;
+  if (raw.repeatRule !== null && raw.repeatRule !== undefined && raw.repeatRule !== '') {
+    if (!isRepeatRule(raw.repeatRule)) fail('잘못된 반복입니다');
+    repeatRule = raw.repeatRule;
+  }
+  if (repeatRule && !dueOn) dueOn = todayYmd;
+  return { title, memo: text(raw.memo, 200, '메모'), assignee, dueOn, repeatRule };
+}

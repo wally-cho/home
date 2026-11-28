@@ -13,6 +13,7 @@ import { getLoanSchedule, getLoans, loansTotalOf } from '@/lib/loans';
 import { getCategories } from '@/lib/categories';
 import { getSources, needsSync } from '@/lib/calendar';
 import { arrangeAreas, getAreaPrefs, getVisibleAreas } from '@/lib/area-prefs';
+import { AREAS } from '@/lib/areas';
 import { getHubCard, scheduleSummary, walletSummary, SUMMARIES } from '@/lib/hub';
 import { getUpcoming } from '@/lib/plan';
 import { unwrap } from '@/lib/result';
@@ -176,40 +177,49 @@ describeDb('every write revalidates the hub', () => {
 });
 
 describeDb('saveAreaPref / getAreaPrefs', () => {
+  // 영역 표는 늘어난다. 기대값은 표에서 만든다 - 표에 한 줄이 붙어도 이 테스트를 고치지 않게
+  const ALL = AREAS.map((a) => a.slug);
+  const rest = (...first: string[]) => [...first, ...ALL.filter((s) => !first.includes(s))];
+
   it('stores the order and hidden flags, appending areas left out of the order', async () => {
-    await A.saveAreaPref(['schedule'], ['schedule']);
-    expect(await getAreaPrefs()).toEqual([
-      { slug: 'schedule', sort_order: 10, hidden: 1 },
-      { slug: 'wallet', sort_order: 20, hidden: 0 },
-    ]);
-    expect((await getVisibleAreas()).map((a) => a.slug)).toEqual(['wallet']);
+    unwrap(await A.saveAreaPref(['schedule'], ['schedule']));
+    expect(await getAreaPrefs()).toEqual(
+      rest('schedule').map((slug, i) => ({
+        slug,
+        sort_order: (i + 1) * 10,
+        hidden: slug === 'schedule' ? 1 : 0,
+      })),
+    );
+    expect((await getVisibleAreas()).map((a) => a.slug)).toEqual(
+      rest('schedule').filter((s) => s !== 'schedule'),
+    );
     // 다시 저장하면 통째로 갈아끼운다
-    await A.saveAreaPref(['wallet', 'schedule'], []);
-    expect((await getVisibleAreas()).map((a) => a.slug)).toEqual(['wallet', 'schedule']);
+    unwrap(await A.saveAreaPref([...ALL].reverse(), []));
+    expect((await getVisibleAreas()).map((a) => a.slug)).toEqual([...ALL].reverse());
   });
 
   it('refuses unknown slugs, duplicates and hiding every area, and writes nothing', async () => {
     expect(await A.saveAreaPref(['nope'], [])).toMatchObject({
       ok: false,
-      error: expect.stringContaining('잘못된 영역입니다'),
+      error: '잘못된 영역입니다',
     });
     expect(await A.saveAreaPref(['wallet', 'wallet'], [])).toMatchObject({
       ok: false,
-      error: expect.stringContaining('잘못된 영역입니다'),
+      error: '잘못된 영역입니다',
     });
-    expect(await A.saveAreaPref([], ['wallet', 'schedule'])).toMatchObject({
+    expect(await A.saveAreaPref([], ALL)).toMatchObject({
       ok: false,
-      error: expect.stringContaining('영역을 하나는 남겨주세요'),
+      error: '영역을 하나는 남겨주세요',
     });
     expect(await A.saveAreaPref('wallet' as never, [])).toMatchObject({
       ok: false,
-      error: expect.stringContaining('잘못된 영역입니다'),
+      error: '잘못된 영역입니다',
     });
     expect(await getAreaPrefs()).toEqual([]);
   });
 
   it('with no rows keeps the registry order, all visible', async () => {
-    expect((await getVisibleAreas()).map((a) => a.slug)).toEqual(['wallet', 'schedule']);
+    expect((await getVisibleAreas()).map((a) => a.slug)).toEqual(ALL);
   });
 
   it('arrangeAreas ignores rows for areas that left the registry', () => {
@@ -217,7 +227,7 @@ describeDb('saveAreaPref / getAreaPrefs', () => {
       { slug: 'gone', sort_order: 5, hidden: 0 },
       { slug: 'schedule', sort_order: 10, hidden: 0 },
     ]);
-    expect(out.map((x) => x.area.slug)).toEqual(['schedule', 'wallet']);
+    expect(out.map((x) => x.area.slug)).toEqual(rest('schedule'));
   });
 });
 

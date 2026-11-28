@@ -12,6 +12,8 @@ import { Switch } from '../ui/Switch';
 import { IconButton } from '../ui/IconButton';
 import { AreaTile } from '../shell/AreaTile';
 import { SettingsBar } from '../shell/SettingsBar';
+import { MembersSection } from './MembersSection';
+import type { Member } from '../todo/format';
 
 type Row = { slug: string; hidden: boolean };
 
@@ -29,7 +31,12 @@ export function ServiceSettings({
   areas: initial,
   userName,
   version,
+  members = [],
+  me = null,
 }: {
+  /** 구성원(이름·사람색). 서비스 설정의 맨 위 */
+  members?: Member[];
+  me?: string | null;
   /** 서비스 설정 순서. 숨긴 영역도 들어 있다 */
   areas: { slug: string; hidden: boolean }[];
   userName: string | null;
@@ -100,6 +107,8 @@ export function ServiceSettings({
     <>
       <SettingsBar title="서비스 설정" />
       <main className="ui-screen settings-svc" aria-busy={saving > 0 || undefined}>
+        <MembersSection members={members} me={me} />
+
         <Section title="영역" aside={`${visible}개 보임`}>
           <Card flush>
             {rows.map((r, i) => {

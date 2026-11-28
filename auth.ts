@@ -27,6 +27,9 @@ const ALLOWED = (process.env.ALLOWED_KAKAO_IDS ?? '')
   .map((s) => s.trim())
   .filter(Boolean);
 
+/** 로그인이 구성원 줄 쓰기를 기다리는 최대 시간 */
+const MEMBER_WAIT_MS = 1500;
+
 const OPEN_TO_EVERYONE = ALLOWED.length === 1 && ALLOWED[0] === '*';
 
 /**
@@ -86,6 +89,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         `[auth] 로그인 · 카카오 ID ${kakaoId} · ${nickname}` +
           (OPEN_TO_EVERYONE ? ' · 지금은 전체 개방 상태다' : ''),
       );
+      // 구성원 줄(이름·색, 표시용)을 닉네임으로 만들거나 고친다. **로그인은 이것을 기다리지 않는다** -
+      // 1.5초 안에 안 끝나면 그냥 들어가고 쓰기는 뒤에서 마저 끝난다. DB가 느리거나 안 돼도
+      // 로그인이 막히지 않고, 줄은 화면이 읽을 때라도 생긴다. DB 모듈은 여기서 불러온다 -
+      // 이 파일은 빌드와 proxy에서도 읽히므로 위에서 import하지 않는다
+      const member = import('@/lib/members')
+        .then(({ ensureMember }) => ensureMember(kakaoId, nickname))
+        .catch((err) => console.error('[auth] 구성원 줄을 만들지 못했습니다', err));
+      await Promise.race([member, new Promise((r) => setTimeout(r, MEMBER_WAIT_MS))]);
       return true;
     },
 

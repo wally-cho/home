@@ -395,3 +395,72 @@ a.hub-card:active {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* 구성원 - 점(24px, 누르는 자리 44)을 누르면 그 줄 아래에 사람색 견본이 펼쳐진다 */
+.svc-member + .svc-member {
+  border-top: 1px solid var(--line);
+}
+.svc-member .svc-row {
+  padding-left: 4px;
+}
+.svc-dot,
+.svc-swatch {
+  flex: none;
+  width: var(--tap);
+  height: var(--tap);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.svc-dot i {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+.svc-swatch i {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+}
+.svc-swatch[aria-checked='true'] i {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--ink);
+}
+/* 상대가 쓰는 색 - 색은 그대로, 그 사람의 첫 글자 */
+.svc-swatch.is-taken i {
+  display: grid;
+  place-items: center;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+.svc-swatches {
+  display: flex;
+  gap: 4px;
+  padding: 0 12px 12px 52px;
+}
+.svc-name {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  font-size: 16px;
+  font-weight: 600;
+  outline: none;
+}
+.svc-name:focus {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--accent-ink);
+}
+.svc-me {
+  flex: none;
+  padding: 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-3);
+}

@@ -297,7 +297,7 @@ describe('area switch sheet', () => {
     const tiles = [...document.querySelectorAll('.ui-switch-tile')].map((a) => a.textContent);
     expect(tiles).toEqual(['일정', '가계부']);
     expect(screen.getByRole('link', { name: '가계부' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: '영역 순서 바꾸기 ›' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '서비스 설정 ›' })).toHaveAttribute(
       'href',
       '/settings',
     );
