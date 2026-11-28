@@ -353,10 +353,10 @@ function KindRow({
       {daily && (
         <div className="ntf-more" aria-hidden={!pref.enabled || undefined}>
           <div className="ntf-more-in">
-            <p className="ntf-when">
-              {daysLabel(pref.days)} <span className="num">{hhmm(pref.atMin)}</span>
+            <p className="ntf-label" aria-hidden="true">
+              시각
             </p>
-            <div className="ntf-chips" role="radiogroup" aria-label={`${kind.label} 시각`}>
+            <div className="ntf-grid" role="radiogroup" aria-label={`${kind.label} 시각`}>
               {NOTIFY_TIMES.map((t) => (
                 <button
                   key={t.min}
@@ -377,7 +377,7 @@ function KindRow({
                 type="button"
                 role="radio"
                 aria-checked={isCustom}
-                className="ui-chipbtn"
+                className="ui-chipbtn is-solo"
                 tabIndex={pref.enabled ? undefined : -1}
                 onClick={() => {
                   setCustom(true);
@@ -385,30 +385,28 @@ function KindRow({
                 }}
               >
                 <b>직접</b>
-                {isCustom && (
-                  <>
-                    {' '}
-                    <span className="num">{hhmm(pref.atMin)}</span>
-                  </>
-                )}
               </button>
+              {/* 직접을 고르면 옆 칸에 입력칸이 보인다(지금 시각으로 채워서) */}
+              {isCustom && (
+                <input
+                  type="time"
+                  className="ntf-time num"
+                  aria-label={`${kind.label} 시각 직접 입력`}
+                  // 직접을 누른 순간에만 - 처음 열 때 포커스를 가져가지 않는다
+                  autoFocus={opened}
+                  tabIndex={pref.enabled ? undefined : -1}
+                  value={hhmm(pref.atMin)}
+                  onChange={(e) => {
+                    const [h, m] = e.target.value.split(':').map(Number);
+                    if (Number.isInteger(h) && Number.isInteger(m)) onChange({ atMin: h * 60 + m });
+                  }}
+                />
+              )}
             </div>
-            {isCustom && (
-              <input
-                type="time"
-                className="ntf-time"
-                aria-label={`${kind.label} 시각 직접 입력`}
-                // 직접을 누른 순간에만 - 처음 열 때 포커스를 가져가지 않는다
-                autoFocus={opened}
-                tabIndex={pref.enabled ? undefined : -1}
-                value={hhmm(pref.atMin)}
-                onChange={(e) => {
-                  const [h, m] = e.target.value.split(':').map(Number);
-                  if (Number.isInteger(h) && Number.isInteger(m)) onChange({ atMin: h * 60 + m });
-                }}
-              />
-            )}
-            <div className="ntf-chips" role="radiogroup" aria-label={`${kind.label} 요일`}>
+            <p className="ntf-label" aria-hidden="true">
+              요일
+            </p>
+            <div className="ntf-grid" role="radiogroup" aria-label={`${kind.label} 요일`}>
               {[
                 { label: '매일', days: DAYS_EVERY },
                 { label: '평일', days: DAYS_WEEKDAYS },
@@ -418,7 +416,7 @@ function KindRow({
                   type="button"
                   role="radio"
                   aria-checked={pref.days === d.days}
-                  className="ui-chipbtn"
+                  className="ui-chipbtn is-solo"
                   tabIndex={pref.enabled ? undefined : -1}
                   onClick={() => onChange({ days: d.days })}
                 >

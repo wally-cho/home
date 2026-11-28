@@ -540,144 +540,62 @@ a.hub-card:active {
 .ntf-kind.is-on .ntf-more-in {
   padding-bottom: 12px;
 }
-.ntf-when {
-  margin: -8px var(--card-pad) 8px;
+/* 시각·요일은 두 칸 격자. 옆으로 미는 줄이던 때는 `직접`이 화면 밖에 있어 있는 줄도 몰랐다 */
+.ntf-label {
+  margin: 4px var(--card-pad) 6px;
   font-size: 13px;
   font-weight: 600;
   color: var(--ink-3);
 }
-/* 칩 줄은 높이를 고정하고 그 줄만 가로로 민다. 끝 칩이 잘려 보여 밀 수 있음을 알린다 */
-.ntf-chips {
-  display: flex;
-  gap: 6px;
+.ntf-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
   padding: 0 var(--card-pad);
-  overflow-x: auto;
-  scrollbar-width: none;
 }
-.ntf-chips::-webkit-scrollbar {
-  display: none;
+.ntf-grid + .ntf-label {
+  margin-top: 14px;
 }
-.ntf-chips + .ntf-chips,
-.ntf-time + .ntf-chips {
-  margin-top: 8px;
-}
-.ntf-chips .ui-chipbtn {
-  flex: none;
+.ntf-grid .ui-chipbtn {
+  justify-content: space-between;
+  min-width: 0;
   background: var(--surface-2);
 }
-.ntf-chips .ui-chipbtn b {
+.ntf-grid .ui-chipbtn b {
   font-weight: 700;
 }
-.ntf-chips .ui-chipbtn[aria-checked='true'] {
+.ntf-grid .ui-chipbtn.is-solo {
+  justify-content: center;
+}
+.ntf-grid .ui-chipbtn[aria-checked='true'] {
   background: var(--ink);
   color: #fff;
 }
-/* 직접 - 칩 줄 아래에 보이는 시각 입력칸 */
+/* 직접 - `직접` 칩 옆 칸에 보이는 시각 입력칸 */
 .ntf-time {
   display: block;
+  width: 100%;
+  min-width: 0;
   height: var(--tap);
-  margin: 8px var(--card-pad) 0;
   padding: 0 12px;
   border: 0;
-  border-radius: var(--r-md);
-  background: var(--surface-2);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--ink);
+  color: var(--ink);
+  font: inherit;
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 700;
+  text-align: center;
   outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.ntf-time::-webkit-date-and-time-value {
+  text-align: center;
 }
 .ntf-time:focus {
-  background: var(--surface);
   box-shadow: inset 0 0 0 2px var(--accent-ink);
-}
-.ntf-test {
-  border-top: 1px solid var(--line);
-}
-.ntf-area-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 8px var(--card-pad) 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink-3);
-}
-.ntf-kind + .ntf-kind {
-  border-top: 1px solid var(--line);
-}
-.ntf-switch {
-  min-height: 52px;
-  padding: 0 var(--card-pad);
-}
-/* 끄면 둘째 줄과 칩 두 줄이 접힌다 */
-.ntf-more {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows var(--dur-fade);
-}
-.ntf-kind.is-on .ntf-more {
-  grid-template-rows: 1fr;
-}
-.ntf-more-in {
-  min-height: 0;
-  overflow: hidden;
-}
-.ntf-kind.is-on .ntf-more-in {
-  padding-bottom: 12px;
-}
-.ntf-when {
-  margin: -8px var(--card-pad) 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink-3);
-}
-/* 칩 줄은 높이를 고정하고 그 줄만 가로로 민다. 끝 칩이 잘려 보여 밀 수 있음을 알린다 */
-.ntf-chips {
-  display: flex;
-  gap: 6px;
-  padding: 0 var(--card-pad);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.ntf-chips::-webkit-scrollbar {
-  display: none;
-}
-.ntf-chips + .ntf-chips,
-.ntf-time + .ntf-chips {
-  margin-top: 8px;
-}
-.ntf-chips .ui-chipbtn {
-  flex: none;
-  background: var(--surface-2);
-}
-.ntf-chips .ui-chipbtn b {
-  font-weight: 700;
-}
-.ntf-chips .ui-chipbtn[aria-checked='true'] {
-  background: var(--ink);
-  color: #fff;
-}
-/* 직접 - 네이티브 선택기를 띄울 자리. showPicker가 없으면 칩 줄 아래에 펼친다 */
-.ntf-time {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  pointer-events: none;
-  font-size: 16px;
-}
-.ntf-time.is-shown {
-  position: static;
-  display: block;
-  width: auto;
-  height: var(--tap);
-  margin: 8px var(--card-pad) 0;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--r-md);
-  background: var(--surface-2);
-  opacity: 1;
-  pointer-events: auto;
 }
 .ntf-test {
   display: block;

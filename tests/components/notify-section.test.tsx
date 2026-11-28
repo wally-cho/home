@@ -310,15 +310,15 @@ describe('time and days', () => {
     const input = screen.getByLabelText('새 글 알림 시각 직접 입력') as HTMLInputElement;
     expect(input).toHaveFocus();
     expect(input.value).toBe('08:00');
-    expect(radio(/^직접\s*08:00$/)).toHaveAttribute('aria-checked', 'true');
+    expect(radio('직접')).toHaveAttribute('aria-checked', 'true');
     expect(radio('출근길 08:00')).toHaveAttribute('aria-checked', 'false');
     expect(m.saveNotifyPref).not.toHaveBeenCalled();
     fireEvent.change(input, { target: { value: '07:15' } });
     await waitFor(() =>
       expect(m.saveNotifyPref).toHaveBeenCalledWith('reading.digest', { enabled: true, atMin: 435, days: 62 }),
     );
-    expect(radio(/^직접\s*07:15$/)).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByText('07:15', { selector: '.ntf-when .num' })).toBeInTheDocument();
+    expect(radio('직접')).toHaveAttribute('aria-checked', 'true');
+    expect(input.value).toBe('07:15');
   });
 
   it('shows a saved custom time in the input on load without taking focus', async () => {
@@ -349,11 +349,10 @@ describe('time and days', () => {
     expect(m.saveNotifyPref).not.toHaveBeenCalled();
   });
 
-  it('shows a custom-day pref as picked days with neither day chip checked', async () => {
+  it('checks neither day chip for a custom-day pref', async () => {
     m.deviceState.mockResolvedValue('on');
     view(state([digest({ enabled: true, days: 1 })]));
     await screen.findByText('이 기기 · 받는 중');
-    expect(screen.getByText('정한 요일', { exact: false })).toBeInTheDocument();
     expect(radio('매일')).toHaveAttribute('aria-checked', 'false');
     expect(radio('평일')).toHaveAttribute('aria-checked', 'false');
   });
@@ -363,7 +362,8 @@ describe('time and days', () => {
     view(state([digest({ enabled: true, atMin: null, days: null })]));
     await screen.findByText('이 기기 · 받는 중');
     expect(radio('매일')).toHaveAttribute('aria-checked', 'true');
-    expect(radio(/^직접\s*00:00$/)).toHaveAttribute('aria-checked', 'true');
+    expect(radio('직접')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByLabelText('새 글 알림 시각 직접 입력')).toHaveValue('00:00');
   });
 
   it('keeps the chips out of the tab order while the kind is off', async () => {

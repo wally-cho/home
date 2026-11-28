@@ -105,10 +105,8 @@ describe('NotifySection', () => {
         days: 62,
       }),
     );
-    expect(screen.getByRole('radio', { name: '직접 07:30' })).toHaveAttribute(
-      'aria-checked',
-      'true',
-    );
+    expect(screen.getByRole('radio', { name: '직접' })).toHaveAttribute('aria-checked', 'true');
+    expect(input).toHaveValue('07:30');
     // 프리셋을 고르면 입력칸이 접힌다
     fireEvent.click(screen.getByRole('radio', { name: '퇴근길 18:30' }));
     expect(screen.queryByLabelText('기사 볼 시간 시각 직접 입력')).toBeNull();
