@@ -41,6 +41,8 @@ export type SubscriptionRow = {
   rate?: string;
   category: CategoryKey;
   bundle: CatalogFeed['bundle'];
+  /** 해외 피드 - 이름 옆에 `해외` */
+  foreign: boolean;
   subscribed: boolean;
   /** 두 번 넘게 잇달아 실패했다(fail_count >= 2) → '가져오지 못함'. 한 번은 일시적일 수 있다 */
   failing: boolean;
@@ -233,6 +235,7 @@ export const getSubscriptions = cache(async function getSubscriptions(
     ...(f.rate ? { rate: f.rate } : {}),
     category: f.category,
     bundle: f.bundle,
+    foreign: f.foreign === true,
     subscribed: sub.has(f.slug),
     failing: bad.has(f.slug),
   }));

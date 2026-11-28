@@ -487,12 +487,25 @@ describe('SubscriptionsScreen', () => {
     site: 'https://toss.tech',
     category: 'backend' as const,
     bundle: 'both' as const,
+    foreign: false,
     subscribed: false,
     failing: false,
     ...over,
   });
   const two = [row({}), row({ slug: 'kurly', name: '컬리 기술', site: 'https://helloworld.kurly.com' })];
   const sw = (name: RegExp) => screen.getByRole('switch', { name });
+
+  it('tags a foreign feed with 해외 next to its name and leaves a Korean one untagged', () => {
+    wrap(
+      <SubscriptionsScreen
+        rows={[row({}), row({ slug: 'cloudflare', name: 'Cloudflare Blog', site: 'https://blog.cloudflare.com', foreign: true })]}
+        notify={null}
+      />,
+    );
+    expect(sw(/Cloudflare Blog/)).toHaveAccessibleName(/Cloudflare Blog\s*해외/);
+    expect(sw(/토스 테크/)).not.toHaveAccessibleName(/해외/);
+    expect(screen.getAllByText('해외')).toHaveLength(1);
+  });
 
   it('sends only the newest state after the in-flight save, one at a time', async () => {
     const first = deferred<unknown>();

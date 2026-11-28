@@ -146,7 +146,10 @@ export function SubscriptionsScreen({
                       onChange={(v) => turn([r.slug], v)}
                       label={
                         <>
-                          <span className="reading-feed-name">{r.name}</span>
+                          <span className="reading-feed-name">
+                            <span className="reading-feed-title">{r.name}</span>
+                            {r.foreign && <span className="reading-feed-tag">해외</span>}
+                          </span>
                           <span className={'reading-feed-sub' + (r.failing ? ' neg' : '')}>
                             {r.failing
                               ? '가져오지 못함'

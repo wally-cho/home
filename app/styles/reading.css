@@ -218,12 +218,30 @@
   flex-direction: column;
 }
 .reading-feed-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
   font-size: 16px;
   line-height: 22px;
   font-weight: 600;
+}
+/* 이름이 길면 이름만 줄이고 `해외`는 남긴다 */
+.reading-feed-title {
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.reading-feed-tag {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+  color: var(--ink-3);
 }
 .reading-feed-sub {
   font-size: 13px;

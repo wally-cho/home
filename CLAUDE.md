@@ -580,7 +580,9 @@ docker run --rm -p 3101:3001 -e DATABASE_URL=… -e ORIGIN_VERIFY_SECRET=아무�
 - **피드 카탈로그는 코드에 둔다**(`lib/reading/catalog.ts`: slug · 이름 · 사이트 · 주소 · 분류 · 추천 묶음).
   더하는 데 마이그레이션이 필요 없다. DB의 `feed`는 slug로 그 피드의 가져오기 상태(etag, last_modified,
   fetched_at, fetch_error, fail_count, lease_until)만 든다. slug는 바꾸지 않는다. 2026-11-28 실측에서 살아 있는
-  피드만 넣었고 몇 달째 새 글이 없는 곳은 뺐다. 주소는 리디렉션을 따라간 최종 주소다
+  피드만 넣었고 몇 달째 새 글이 없는 곳은 뺐다. 주소는 리디렉션을 따라간 최종 주소다.
+  해외 피드(글이 영어)는 `foreign: true`이고 구독 화면이 이름 옆에 `해외`를 붙인다 - 이름만으로는 영어 글인지
+  모른다. GeekNews처럼 한국어로 옮겨 주는 곳은 해외가 아니다
 - **바깥 요청은 카탈로그의 피드 주소와 그 호스트로만**(`allowedFeedUrl`). https·기본 포트만, 리디렉션은
   `redirect: 'manual'`로 받아 매 홉마다 다시 본다(최대 3번). `lib/caldav.ts`의 `absolute()`와 같은 생각이다.
   301·308은 실패로 적지 않고 로그만 - 카탈로그 주소를 고칠 신호다. 글의 상대 링크는 리디렉션 뒤 실제로 받은
