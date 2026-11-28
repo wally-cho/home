@@ -219,11 +219,17 @@ async function pruneFeed(tx: Db, feedId: number): Promise<void> {
  * 가져오기 실패를 적는다. **트랜잭션 밖, 롤백 뒤에** 한 문장으로 부른다(일정의 sync_error와 같다).
  * 실패해도 fetched_at을 올린다 - 안 올리면 죽은 피드를 화면을 열 때마다 두드린다.
  */
-export async function recordFeedError(d: Db, feedId: number, error: string): Promise<void> {
+export async function recordFeedError(
+  d: Db,
+  feedId: number,
+  error: string,
+  blocked = false,
+): Promise<void> {
+  // 막혔으면(403·429) 실패 수를 3으로 올려 바로 가장 긴 간격(24시간)에 둔다
   await d.execute(
     `UPDATE feed SET fetch_error = ?, fetched_at = CURRENT_TIMESTAMP,
-            fail_count = LEAST(fail_count + 1, 10), lease_until = NULL
+            fail_count = LEAST(GREATEST(fail_count + 1, ?), 10), lease_until = NULL
       WHERE id = ?`,
-    [error.slice(0, 200), feedId],
+    [error.slice(0, 200), blocked ? 3 : 0, feedId],
   );
 }

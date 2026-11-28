@@ -237,6 +237,45 @@ describeDb('fetching feeds', () => {
     });
   });
 
+  it('backs off a blocked feed (403, 429) straight to 24 hours and says so in the log', async () => {
+    unwrap(await A.subscribeFeed('kakao'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('fetch', async () => new Response('denied', { status: 403 }));
+    await refreshFeeds(['kakao']);
+    expect(await one(`SELECT fetch_error, fail_count FROM feed WHERE slug = 'kakao'`)).toEqual({
+      fetch_error: 'HTTP 403',
+      fail_count: 3,
+    });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('kakao 막힘(HTTP 403)'));
+    await q(`UPDATE feed SET fetched_at = UTC_TIMESTAMP() - INTERVAL 1430 MINUTE WHERE slug = 'kakao'`);
+    expect(await staleFeeds('111')).toEqual([]);
+    await q(`UPDATE feed SET fetched_at = UTC_TIMESTAMP() - INTERVAL 1441 MINUTE WHERE slug = 'kakao'`);
+    expect(await staleFeeds('111')).toEqual(['kakao']);
+    // 다시 막혀도 상한(10)을 넘지 않고 간격은 24시간 그대로
+    vi.stubGlobal('fetch', async () => new Response('slow down', { status: 429 }));
+    await refreshFeeds(['kakao']);
+    expect(await one(`SELECT fetch_error, fail_count FROM feed WHERE slug = 'kakao'`)).toEqual({
+      fetch_error: 'HTTP 429',
+      fail_count: 4,
+    });
+  });
+
+  it('fetches feeds on the same host one at a time', async () => {
+    // 당근·무신사·에어비앤비는 전부 medium.com이다
+    let inFlight = 0;
+    let maxMedium = 0;
+    vi.stubGlobal('fetch', async (url: string) => {
+      const medium = new URL(url).hostname === 'medium.com';
+      if (medium) maxMedium = Math.max(maxMedium, ++inFlight);
+      await new Promise((r) => setTimeout(r, 20));
+      if (medium) inFlight--;
+      return new Response('<rss version="2.0"><channel><title>t</title></channel></rss>');
+    });
+    const out = await refreshFeeds(['daangn', 'musinsa', 'airbnb-engineering', 'toss', 'kakao']);
+    expect(out).toEqual({ fetched: 5, failed: 0 });
+    expect(maxMedium).toBe(1);
+  });
+
   it('marks items without a publish time as undated', async () => {
     unwrap(await A.subscribeFeed('yozm'));
     vi.stubGlobal(
@@ -470,11 +509,11 @@ describeDb('sync line and refresh now', () => {
     expect(await getReadingStatus('222')).toEqual({ fetchedAt: null, failing: 0 });
   });
 
-  it('fetches my feeds regardless of the 3 hours but not one fetched in the last 60 seconds', async () => {
+  it('fetches my feeds regardless of the 3 hours but not one fetched in the last 10 minutes', async () => {
     unwrap(await A.subscribeFeed('toss'));
     unwrap(await A.subscribeFeed('kakao'));
-    await q(`UPDATE feed SET fetched_at = UTC_TIMESTAMP() - INTERVAL 10 MINUTE WHERE slug = 'toss'`);
-    await q(`UPDATE feed SET fetched_at = UTC_TIMESTAMP() - INTERVAL 20 SECOND WHERE slug = 'kakao'`);
+    await q(`UPDATE feed SET fetched_at = UTC_TIMESTAMP() - INTERVAL 11 MINUTE WHERE slug = 'toss'`);
+    await q(`UPDATE feed SET fetched_at = UTC_TIMESTAMP() - INTERVAL 9 MINUTE WHERE slug = 'kakao'`);
     expect(await staleFeeds('111')).toEqual([]);
     expect(await forceFeeds('111')).toEqual(['toss']);
     const f = vi.fn(async () => new Response('<rss version="2.0"><channel><title>t</title></channel></rss>'));
@@ -484,6 +523,19 @@ describeDb('sync line and refresh now', () => {
     // 바로 다시 누르면 아무것도 가져오지 않는다
     expect(unwrap(await A.refreshReadingNow())).toEqual({ fetched: 0, failed: 0 });
     expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a failing feed alone until its back-off is over, even on refresh now', async () => {
+    unwrap(await A.subscribeFeed('toss'));
+    unwrap(await A.subscribeFeed('kakao'));
+    await q(`UPDATE feed SET fetched_at = UTC_TIMESTAMP() - INTERVAL 1 HOUR WHERE slug = 'toss'`);
+    // 한 번 실패 = 6시간, 막힘 = 24시간
+    await q(`UPDATE feed SET fetched_at = UTC_TIMESTAMP() - INTERVAL 5 HOUR, fetch_error = 'HTTP 500', fail_count = 1 WHERE slug = 'kakao'`);
+    expect(await forceFeeds('111')).toEqual(['toss']);
+    await q(`UPDATE feed SET fetched_at = UTC_TIMESTAMP() - INTERVAL 7 HOUR WHERE slug = 'kakao'`);
+    expect((await forceFeeds('111')).sort()).toEqual(['kakao', 'toss']);
+    await q(`UPDATE feed SET fail_count = 3, fetch_error = 'HTTP 403' WHERE slug = 'kakao'`);
+    expect(await forceFeeds('111')).toEqual(['toss']);
   });
 
   it('counts a failed feed', async () => {

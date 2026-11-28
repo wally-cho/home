@@ -722,7 +722,7 @@ export async function applyBundle(key: string) {
 }
 
 /**
- * 새로고침(지금 당장). 3시간을 기다리지 않고 내 구독을 가져오되, 60초 안에 가져온 피드는 다시 받지 않는다.
+ * 새로고침(지금 당장). 3시간을 기다리지 않고 내 구독을 가져오되, 10분 안에 가져온 피드와 실패해 물러나 있는 피드는 다시 받지 않는다.
  * `{ fetched, failed }` - 둘 다 0이면 방금 가져온 것이다(화면은 `방금 가져왔습니다`). 최대 12초
  */
 export async function refreshReadingNow() {

@@ -58,7 +58,7 @@ export function ReadingSummaryScreen({
   const groups = runs(rows.slice(0, shown));
   const hasMore = rows.length > shown;
 
-  /** 지금 당장 가져오기. 60초 안에 가져온 피드는 서버가 건너뛴다 - 아무것도 안 했으면 그렇게 말한다 */
+  /** 지금 당장 가져오기. 10분 안에 가져온 피드와 실패해 물러나 있는 피드는 서버가 건너뛴다 - 아무것도 안 했으면 그렇게 말한다 */
   const refresh = async () => {
     if (fetching) return;
     setFetching(true);

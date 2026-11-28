@@ -27,7 +27,10 @@ import { ensureFeedId, recordFeedError, storeFeedResult, KEEP_DAYS, type NewFeed
  * 않는다. 실패는 롤백 뒤 트랜잭션 밖에서 적는다.
  */
 
-/** 이 시간이 지난 피드만 다시 가져온다. 실패하면 두 배씩(6·12·24시간) */
+/**
+ * 이 시간이 지난 피드만 다시 가져온다. 실패하면 두 배씩(6·12·24시간). 403·429(막혔다는 신호)는 바로
+ * 24시간으로 간다 - 막은 곳을 6시간마다 두드리면 일시 차단이 오래 가는 차단이 된다
+ */
 export const STALE_MIN = 180;
 export const PER_FEED_MS = 8_000;
 export const TOTAL_MS = 12_000;
@@ -51,7 +54,17 @@ export async function staleFeeds(viewer: string, d: Db = db): Promise<string[]> 
   return rows.map((r) => r.slug).filter((s) => feedBySlug(s));
 }
 
-class FetchFail extends Error {}
+/** 상대가 우리를 막았다는 응답. 바로 가장 긴 간격으로 물러난다 */
+const BLOCKED_STATUS = new Set([403, 429]);
+
+class FetchFail extends Error {
+  constructor(
+    message: string,
+    readonly blocked = false,
+  ) {
+    super(message);
+  }
+}
 
 type Fetched =
   | { status: 304 }
@@ -139,7 +152,7 @@ export async function fetchFeed(
     }
     if (!res.ok) {
       await res.body?.cancel().catch(() => {});
-      throw new FetchFail(`HTTP ${res.status}`);
+      throw new FetchFail(`HTTP ${res.status}`, BLOCKED_STATUS.has(res.status));
     }
     const bytes = await readCapped(res, MAX_BYTES);
     const direct = hop === 0;
@@ -302,7 +315,10 @@ async function refreshOne(feed: CatalogFeed, deadline: AbortSignal): Promise<Out
       await db.execute(`UPDATE feed SET lease_until = NULL WHERE id = ?`, [feedId]);
       return 'skipped';
     }
-    await recordFeedError(db, feedId, failText(err));
+    const blocked = err instanceof FetchFail && err.blocked;
+    // 막혔으면 로그로 알린다 - 카탈로그에서 뺄지 사람이 정한다
+    if (blocked) console.warn(`[reading] ${feed.slug} 막힘(${err.message}) - 24시간 뒤에 다시 본다`);
+    await recordFeedError(db, feedId, failText(err), blocked);
     return 'failed';
   }
   let items: NewFeedItem[] | null = null;
@@ -329,7 +345,8 @@ async function refreshOne(feed: CatalogFeed, deadline: AbortSignal): Promise<Out
 }
 
 /**
- * 그 slug들을 가져와 저장한다. 동시 4개, 피드당 8초, 전체 12초. **던지지 않는다** - 실패는
+ * 그 slug들을 가져와 저장한다. 동시 4개(**호스트는 하나씩** - Medium·feedburner처럼 한 호스트에 피드가
+ * 여럿이면 차례로 받는다. 같은 곳에 동시에 몰리면 요청 제한에 걸린다), 피드당 8초, 전체 12초. **던지지 않는다** - 실패는
  * feed.fetch_error에 남고 화면은 지금 있는 글로 그린다. 전체 마감 안에 못 끝낸 것은 다음에 연다.
  * `{ fetched, failed }` = 받아 저장한 피드 수(304 포함), 실패한 피드 수. 남이 가져오는 중이거나 마감에
  * 걸린 것은 어느 쪽에도 세지 않는다.
@@ -342,36 +359,47 @@ export async function refreshFeeds(
   const feeds = [...new Set(slugs)].map(feedBySlug).filter((f): f is CatalogFeed => !!f);
   if (feeds.length === 0) return out;
   const deadline = AbortSignal.timeout(totalMs);
+  // 호스트마다 한 줄. 일꾼은 줄을 통째로 맡아 그 안을 차례로 받는다
+  const byHost = new Map<string, CatalogFeed[]>();
+  for (const f of feeds) {
+    const host = new URL(f.url).hostname;
+    byHost.set(host, [...(byHost.get(host) ?? []), f]);
+  }
+  const groups = [...byHost.values()];
   let next = 0;
   const worker = async () => {
-    while (next < feeds.length && !deadline.aborted) {
-      const feed = feeds[next++];
-      try {
-        const r = await refreshOne(feed, deadline);
-        if (r === 'ok') out.fetched++;
-        else if (r === 'failed') out.failed++;
-      } catch (err) {
-        out.failed++;
-        console.error(`[reading] ${feed.slug} 가져오기 실패`, err);
+    while (next < groups.length && !deadline.aborted) {
+      for (const feed of groups[next++]) {
+        if (deadline.aborted) break;
+        try {
+          const r = await refreshOne(feed, deadline);
+          if (r === 'ok') out.fetched++;
+          else if (r === 'failed') out.failed++;
+        } catch (err) {
+          out.failed++;
+          console.error(`[reading] ${feed.slug} 가져오기 실패`, err);
+        }
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, feeds.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, groups.length) }, worker));
   return out;
 }
 
 /** 새로고침(지금 당장)의 하한. 이보다 최근에 가져온 피드는 눌러도 다시 받지 않는다 */
-export const FORCE_MIN_SEC = 60;
+export const FORCE_MIN_SEC = 600;
 
 /**
- * 새로고침 버튼이 가져올 slug - 3시간을 기다리지 않고 내 구독 전부, 단 60초 안에 가져온 것(성공이든
- * 실패든)과 남이 가져오는 중인 것은 뺀다. 연타가 상대 서버를 두드리지 않게
+ * 새로고침 버튼이 가져올 slug - 3시간을 기다리지 않고 내 구독 전부, 단 10분 안에 가져온 것, 실패해서
+ * 물러나 있는 것(6·12·24시간), 남이 가져오는 중인 것은 뺀다. 버튼이 막힌 곳을 다시 두드리지 않게
  */
 export async function forceFeeds(viewer: string, d: Db = db): Promise<string[]> {
   const rows = await d.query<{ slug: string }>(
     `SELECT f.slug FROM feed_sub s JOIN feed f ON f.id = s.feed_id
       WHERE s.book_id = ? AND s.kakao_id = ?
         AND (f.fetched_at IS NULL OR TIMESTAMPDIFF(SECOND, f.fetched_at, CURRENT_TIMESTAMP) >= ${FORCE_MIN_SEC})
+        AND (f.fail_count = 0 OR f.fetched_at IS NULL
+             OR TIMESTAMPDIFF(MINUTE, f.fetched_at, CURRENT_TIMESTAMP) >= (${STALE_MIN} << LEAST(f.fail_count, 3)))
         AND (f.lease_until IS NULL OR f.lease_until < CURRENT_TIMESTAMP)`,
     [BOOK_ID, viewer],
   );
