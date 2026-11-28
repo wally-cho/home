@@ -481,6 +481,8 @@ describe('quick registry and quick bar', () => {
     expect(buttons.map((b) => b.textContent)).toEqual(['하나', '둘', '셋']);
     expect(buttons[0]).toHaveClass('is-primary');
     expect(buttons[1]).toHaveClass('is-secondary');
+    // 셋이면 글자만 - 좁은 칸에서 아이콘 + 글자가 두 줄로 꺾인다
+    expect(container.querySelector('.ui-quickbar svg')).toBeNull();
     fireEvent.click(buttons[1]);
     expect(fns.b).toHaveBeenCalled();
     rerender(<QuickBar actions={[]} />);

@@ -14,6 +14,12 @@ export const ICONS: Record<IconKey, React.ReactNode> = {
     </>
   ),
   archive: <path d="M4 7h16v13H4zM3 4h18v3H3zM10 11h4" />,
+  // 읽기 - 펼친 책. 가운데 접힌 선이 있어야 공책·종이와 갈린다
+  book: (
+    <path d="M12 6c-2-1.5-5-2-8-1.5V19c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V4.5c-3-.5-6 0-8 1.5zM12 6v14.5" />
+  ),
+  // 보관 - 기사 줄의 보관 버튼과 같은 모양이라야 "이것이 보관"이 읽힌다. archive는 끝낸 일이 쓴다
+  bookmark: <path d="M7 4h10a1 1 0 011 1v15l-6-4-6 4V5a1 1 0 011-1z" />,
   home: <path d="M4 11l8-7 8 7v8a1 1 0 01-1 1h-4v-6H9v6H5a1 1 0 01-1-1z" />,
   wallet: <path d="M4 7h14a2 2 0 012 2v9a2 2 0 01-2 2H4zM4 7V6a2 2 0 012-2h10M16 13h2" />,
   gauge: <path d="M4 16a8 8 0 1116 0M12 16l4-5" />,

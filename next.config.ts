@@ -17,11 +17,17 @@ export const SECURITY_HEADERS = [
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
 ];
 
+export const SW_HEADERS = [{ key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' }];
+
 const nextConfig: NextConfig = {
   // Docker 배포용. .next/standalone 에 실행에 필요한 것만 모아준다
   output: 'standalone',
   async headers() {
-    return [{ source: '/:path*', headers: SECURITY_HEADERS }];
+    return [
+      { source: '/:path*', headers: SECURITY_HEADERS },
+      // 서비스 워커는 엣지·브라우저 캐시에 남으면 새 버전이 늦게 퍼진다. 등록도 updateViaCache: 'none'
+      { source: '/sw.js', headers: SW_HEADERS },
+    ];
   },
 };
 

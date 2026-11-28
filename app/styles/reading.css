@@ -1,0 +1,237 @@
+/* ── 읽을거리 (/reading, /reading/saved, /reading/settings, 링크 저장 시트) ───── */
+
+/* 기사 한 줄 - 본문(링크)과 보관 버튼이 따로 눌린다 */
+.reading-item {
+  display: flex;
+  align-items: center;
+  min-height: 64px;
+  max-height: 160px;
+  background: var(--surface);
+  overflow: hidden;
+  transition:
+    max-height 200ms ease,
+    min-height 200ms ease,
+    opacity 200ms ease;
+}
+.reading-item + .reading-item {
+  border-top: 1px solid var(--line);
+}
+.reading-item.is-flash {
+  animation: ui-flash var(--dur-flash) ease-out both;
+}
+/* 보관 해제 - 머물지 않고 바로 접힌다 */
+.reading-item.is-leaving {
+  max-height: 0;
+  min-height: 0;
+  opacity: 0;
+}
+.reading-main {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 10px 0 10px var(--card-pad);
+  color: inherit;
+  text-decoration: none;
+}
+.reading-main:active {
+  background: var(--surface-press);
+}
+.reading-title {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.reading-sub {
+  display: flex;
+  min-width: 0;
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--ink-3);
+}
+.reading-src {
+  flex: 0 1 auto;
+  max-width: 62%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 가운뎃점은 CSS로 - 플렉스 안에서는 글자 사이 공백이 사라진다 */
+.reading-time {
+  flex: none;
+}
+.reading-time::before {
+  content: '·';
+  margin: 0 5px;
+}
+/* 보관 52 고정 - 버튼 44 + 좌우 4 */
+.reading-save.ui-iconbtn {
+  margin: 0 4px;
+  color: var(--ink-3);
+}
+.reading-save[aria-pressed='true'] {
+  color: var(--accent-ink);
+}
+.reading-save[aria-pressed='true'] svg {
+  fill: currentColor;
+}
+.reading-save:active svg {
+  transform: scale(0.9);
+  transition: transform 100ms ease;
+}
+
+/* 동기화 줄 - 일정의 것과 같은 자리·같은 글자 */
+.reading-sync {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: var(--tap);
+  margin: -12px 0 -12px 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.reading-sync-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  min-height: var(--tap);
+  color: inherit;
+  text-decoration: none;
+  white-space: pre;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.reading-sync-text .neg {
+  font-weight: 600;
+}
+
+/* 추천 묶음 칩 - 한 줄 가운데(빈 상태), 설정에서는 넘치면 그 줄만 가로로 민다 */
+.reading-bundles {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.reading-empty .ui-chipbtn,
+.reading-bundles.is-row .ui-chipbtn {
+  flex: none;
+  background: var(--surface-2);
+  font-weight: 700;
+}
+.reading-bundles.is-row {
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -16px;
+  padding: 0 16px;
+}
+.reading-bundles.is-row::-webkit-scrollbar {
+  display: none;
+}
+.reading-bundles.is-row .ui-chipbtn {
+  background: var(--surface);
+}
+.reading-empty > .ui-btn.is-text {
+  display: inline-flex;
+  align-items: center;
+  font-weight: 700;
+}
+
+.reading-more {
+  align-self: center;
+  margin: -12px auto 0;
+  font-weight: 700;
+}
+.reading-end {
+  margin: -12px 0 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+/* 스켈레톤 줄 - 기사 줄과 같은 높이 */
+.reading-skel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 86px;
+  padding: 0 14px 0 var(--card-pad);
+}
+.reading-skel + .reading-skel {
+  border-top: 1px solid var(--line);
+}
+
+/* ── 구독 설정 ── */
+.reading-notify {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 56px;
+  padding: 0 12px 0 var(--card-pad);
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+}
+.reading-notify:active {
+  background: var(--surface-press);
+}
+.reading-notify > span:first-child {
+  flex: 1;
+}
+.reading-notify-state {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink-3);
+}
+.reading-all {
+  margin: -12px -8px -12px 0;
+  font-weight: 700;
+}
+.reading-feed {
+  padding: 4px 12px 4px var(--card-pad);
+}
+.reading-feed + .reading-feed {
+  border-top: 1px solid var(--line);
+}
+.reading-feed .ui-switch-row {
+  min-height: 56px;
+}
+.reading-feed .ui-switch-row > span {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.reading-feed-name {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.reading-feed-sub {
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 400;
+  color: var(--ink-3);
+}
+.reading-feed-sub.neg {
+  color: var(--neg);
+  font-weight: 600;
+}

@@ -6,6 +6,8 @@ import { todoCounts } from './todo';
 import { memberRows } from './members';
 import { budgetState, man1, won } from './money';
 import { monthRange } from './month';
+import { feedBySlug } from './reading/catalog';
+import { kstYmd, visibleItems } from './reading/read';
 
 /**
  * 허브(`/`) 카드의 상태 한 줄. **서버 전용이다** - `lib/areas.ts`는 클라이언트도 읽으므로
@@ -320,11 +322,56 @@ function clip(s: string, max: number): string {
   return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : s;
 }
 
+/**
+ * 읽을거리 카드. 읽기만 한다 - 피드를 가져오지 않는다(가져오기는 읽을거리 화면을 열 때와 알림 직전).
+ * 구독이 사람별이라 **보는 사람의** 구독으로 센다. 누르면 언제나 `/reading`.
+ *   구독 없음        `구독할 곳을 고르세요`(muted)
+ *   7일 안 글 없음   `아직 가져온 글이 없습니다`(muted)
+ *   오늘(KST) 0건    `오늘은 새 글이 없습니다`(muted) · 보조 `최근 글 · {제목}`
+ *   오늘 글 있음     `오늘 7건`(ok, 요약의 오늘 묶음 크기) · 보조 가장 새 글 제목 두 줄
+ */
+export const readingSummary: Summarizer = async (ctx = {}) => {
+  const d = ctx.db ?? db;
+  const viewer = ctx.viewer;
+  const now = ctx.now ?? new Date();
+  // 어느 상태든 요약으로 간다 - 구독이 없으면 거기 빈 상태의 추천 칩이 가장 빠른 길이다
+  const base = { href: '/reading' };
+  const none = { ...base, headline: '구독할 곳을 고르세요', tone: 'muted' as const, lines: [] };
+  if (!viewer) return none;
+  const subs = await d.query<{ slug: string }>(
+    `SELECT f.slug FROM feed_sub s JOIN feed f ON f.id = s.feed_id WHERE s.book_id = ? AND s.kakao_id = ?`,
+    [BOOK_ID, viewer],
+  );
+  if (!subs.some((r) => feedBySlug(r.slug))) return none;
+  // 요약 목록·알림과 같은 '보이는 글'을 센다(피드마다 하루 3건) - 세 숫자가 어긋나지 않게
+  const items = await visibleItems(viewer, now, d);
+  if (items.length === 0) {
+    return { ...base, headline: '아직 가져온 글이 없습니다', tone: 'muted', lines: [] };
+  }
+  const today = kstYmd(now);
+  const n = items.filter((i) => i.day === today).length;
+  if (n === 0) {
+    return {
+      ...base,
+      headline: '오늘은 새 글이 없습니다',
+      tone: 'muted',
+      lines: [clip(`최근 글 · ${items[0].title}`, 30)],
+    };
+  }
+  return {
+    ...base,
+    headline: `오늘 ${n}건`,
+    tone: 'ok',
+    lines: items.slice(0, 2).map((i) => clip(i.title, 30)),
+  };
+};
+
 /** 영역 slug → 요약. 요약을 내는 영역만 여기 있다(`Area.summary`) */
 export const SUMMARIES: Record<string, Summarizer> = {
   wallet: walletSummary,
   schedule: scheduleSummary,
   todo: todoSummary,
+  reading: readingSummary,
 };
 
 export const HUB_TIMEOUT_MS = 1500;

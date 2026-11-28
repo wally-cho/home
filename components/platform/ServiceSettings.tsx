@@ -13,6 +13,8 @@ import { IconButton } from '../ui/IconButton';
 import { AreaTile } from '../shell/AreaTile';
 import { SettingsBar } from '../shell/SettingsBar';
 import { MembersSection } from './MembersSection';
+import { NotifySection } from './NotifySection';
+import type { NotifyState } from '@/lib/notify/state';
 import type { Member } from '../todo/format';
 
 type Row = { slug: string; hidden: boolean };
@@ -21,9 +23,10 @@ const UP = <path d="M6 15l6-6 6 6" />;
 const DOWN = <path d="M6 9l6 6 6-6" />;
 
 /**
- * 서비스 설정 `/settings` - 영역의 순서·보이기, 계정, 개인정보처리방침과 버전.
- * 영역의 것(카테고리, 캘린더 연결)은 각 영역 설정에 둔다. 사람별 설정은 만들지 않는다 -
- * 둘이 같은 순서·같은 영역을 본다.
+ * 서비스 설정 `/settings` - 구성원, 알림, 영역의 순서·보이기, 계정, 개인정보처리방침과 버전.
+ * 영역의 것(카테고리, 캘린더 연결)은 각 영역 설정에 둔다. 영역 순서·보이기는 둘이 같다 -
+ * 사람별인 것은 알림 설정·푸시를 받는 기기, 그리고 읽을거리의 구독·보관뿐이다. 출근 시각과
+ * 관심사는 사람마다 다르다.
  *
  * 순서와 보이기는 누르는 즉시 저장한다. 실패하면 서버가 받아 준 마지막 상태로 되돌리고 토스트로 말한다.
  */
@@ -33,7 +36,10 @@ export function ServiceSettings({
   version,
   members = [],
   me = null,
+  notify,
 }: {
+  /** 보는 사람의 알림 설정. null이면 읽지 못한 것(섹션은 한 줄), 주지 않으면 섹션을 그리지 않는다 */
+  notify?: NotifyState | null;
   /** 구성원(이름·사람색). 서비스 설정의 맨 위 */
   members?: Member[];
   me?: string | null;
@@ -108,6 +114,8 @@ export function ServiceSettings({
       <SettingsBar title="서비스 설정" />
       <main className="ui-screen settings-svc" aria-busy={saving > 0 || undefined}>
         <MembersSection members={members} me={me} />
+
+        {notify !== undefined && <NotifySection notify={notify} />}
 
         <Section title="영역" aside={`${visible}개 보임`}>
           <Card flush>

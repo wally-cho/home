@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AREAS,
+  READING,
   SCHEDULE,
   TODO,
   WALLET,
@@ -65,7 +66,7 @@ describe('area table invariants', () => {
 
 describe('to-do area', () => {
   it('comes second by default and has no month, no settings, two tabs around [+]', () => {
-    expect(AREAS.map((a) => a.slug)).toEqual(['wallet', 'todo', 'schedule']);
+    expect(AREAS.map((a) => a.slug)).toEqual(['wallet', 'todo', 'schedule', 'reading']);
     expect(TODO).toMatchObject({
       axis: 'none',
       settings: false,
@@ -80,6 +81,27 @@ describe('to-do area', () => {
     expect(TODO.quick).toEqual({ label: '할 일 추가', sheet: 'todo' });
     expect(settingsHrefOf(TODO)).toBeNull();
     expect(pathsOf(TODO)).toEqual(['/todo', '/todo/done']);
+  });
+});
+
+describe('reading area', () => {
+  it('comes last by default with no month, two tabs around [+] and its own settings', () => {
+    expect(READING).toMatchObject({
+      slug: 'reading',
+      name: '읽을거리',
+      axis: 'none',
+      settings: true,
+      summary: true,
+      hue: 'a5',
+      icon: 'book',
+    });
+    expect(READING.tabs.map((t) => [t.seg, t.label])).toEqual([
+      ['', '요약'],
+      ['saved', '보관'],
+    ]);
+    expect(READING.quick).toEqual({ label: '링크 저장', sheet: 'reading' });
+    expect(pathsOf(READING)).toEqual(['/reading', '/reading/saved']);
+    expect(settingsHrefOf(READING)).toBe('/reading/settings');
   });
 });
 

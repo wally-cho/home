@@ -55,12 +55,19 @@ describe('origin verification', () => {
 });
 
 describe('login gate', () => {
-  it.each(['/login', '/privacy', '/api/auth/callback/kakao', '/api/health'])(
+  // /sw.js: 서비스 워커 업데이트는 리디렉션을 받지 않는다 - 세션이 만료돼도 그대로 받아야 한다
+  it.each(['/login', '/privacy', '/api/auth/callback/kakao', '/api/health', '/sw.js'])(
     'lets %s through without a session',
     (path) => {
       expect(proxy(req(path)).status).toBe(200);
     },
   );
+
+  it('still checks the origin header on /sw.js', () => {
+    vi.stubEnv('ORIGIN_VERIFY_SECRET', SECRET);
+    expect(proxy(req('/sw.js')).status).toBe(403);
+    expect(proxy(req('/sw.js', { origin: SECRET })).status).toBe(200);
+  });
 
   it('does not treat a path that only starts with a public name as public', () => {
     const res = proxy(req('/loginx'));
@@ -108,7 +115,7 @@ describe('matcher', () => {
     expect(unstable_doesMiddlewareMatch({ config, nextConfig, url })).toBe(false);
   });
 
-  it.each(['/', '/wallet', '/wallet/plan', '/api/health', '/login', '/api/calendar/sync'])(
+  it.each(['/', '/wallet', '/wallet/plan', '/api/health', '/login', '/api/calendar/sync', '/sw.js'])(
     'runs on %s',
     (url) => {
       expect(unstable_doesMiddlewareMatch({ config, nextConfig, url })).toBe(true);

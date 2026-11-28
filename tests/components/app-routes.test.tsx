@@ -19,6 +19,7 @@ const m = vi.hoisted(() => ({
   getAreaPrefs: vi.fn(),
   getHubCard: vi.fn(),
   getUpcoming: vi.fn(),
+  getNotifyState: vi.fn(),
 }));
 
 vi.mock('@/auth', () => ({
@@ -68,6 +69,7 @@ vi.mock('@/lib/members', () => ({
   getMembersCached: async () => [{ kakao_id: 'u1', name: '가람', hue: 0, sort_order: 10 }],
 }));
 vi.mock('@/lib/actions', () => ({ saveAreaPref: vi.fn(), signOut: vi.fn() }));
+vi.mock('@/lib/notify/state', () => ({ getNotifyState: m.getNotifyState }));
 vi.mock('@/lib/categories', () => ({
   getVisibleCategories: m.getVisibleCategories,
   getMethods: m.getMethods,
@@ -164,6 +166,7 @@ const entry = (id: number, day: string, amount: number) => ({
 beforeEach(() => {
   m.user = 'u1';
   m.session = null;
+  m.getNotifyState.mockResolvedValue({ canSend: false, publicKey: null, prefs: [], devices: 0 });
   m.cookie = undefined;
   m.getPlan.mockResolvedValue(groups);
   m.getEntries.mockResolvedValue([
@@ -250,7 +253,7 @@ describe('area layouts', () => {
   it('falls back to the table order when the area order cannot be read', async () => {
     m.getVisibleAreas.mockRejectedValue(new Error('no table'));
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    expect(await visibleSlugs()).toEqual(['wallet', 'todo', 'schedule']);
+    expect(await visibleSlugs()).toEqual(['wallet', 'todo', 'schedule', 'reading']);
   });
 });
 
@@ -313,7 +316,7 @@ describe('hub page', () => {
     // 빠른 실행 시트 호스트(기록·할 일)를 지나 허브까지 내려간다
     let node = propsOf(el).children as ReactElement<Props>;
     while (node.type !== Hub) node = node.props.children as ReactElement<Props>;
-    expect((node.props.areas as unknown[]).length).toBe(3);
+    expect((node.props.areas as unknown[]).length).toBe(4);
   });
 });
 
@@ -333,12 +336,29 @@ describe('service settings page', () => {
       { slug: 'schedule', hidden: true },
       { slug: 'wallet', hidden: false },
       { slug: 'todo', hidden: false },
+      // 순서에 없는 영역은 표 순서로 뒤에 보이게 붙는다
+      { slug: 'reading', hidden: false },
     ]);
+    // 보는 사람의 알림 설정(공개키 포함)을 서버가 읽어 넘긴다
+    expect(m.getNotifyState).toHaveBeenCalledWith('u1');
+    expect(settings.props.notify).toEqual({ canSend: false, publicKey: null, prefs: [], devices: 0 });
     expect(settings.props.members).toEqual([{ kakao_id: 'u1', name: '가람', hue: 0 }]);
     expect(settings.props.me).toBe('u1');
     expect(settings.props.userName).toBe('가람');
     expect(settings.props.version).toBe('v817ef01');
     vi.unstubAllEnvs();
+  });
+
+  it('still opens with notify null when the notify state cannot be read', async () => {
+    m.getNotifyState.mockRejectedValueOnce(new Error('DB 끊김'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const settings = propsOf(await ServiceSettingsPage()).children as ReactElement<Props>;
+    expect(settings.type).toBe(ServiceSettings);
+    expect(settings.props.notify).toBeNull();
+    expect(settings.props.areas).toEqual(expect.arrayContaining([{ slug: 'wallet', hidden: false }]));
+    expect(settings.props.members).toEqual([{ kakao_id: 'u1', name: '가람', hue: 0 }]);
+    expect(warn).toHaveBeenCalledWith('[settings] 알림 설정을 읽지 못했습니다', expect.any(Error));
+    warn.mockRestore();
   });
 
   it('has no name or version when unknown', async () => {

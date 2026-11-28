@@ -10,6 +10,7 @@ import { QuickBar } from './QuickBar';
 import { MonthCtx, rememberMonth, useResolvedMonth } from './month';
 import { useRefreshOnNewDay } from './newDay';
 import { QuickProvider, useQuick } from './quick';
+import { resyncPush } from '../platform/push-client';
 
 export { useShellMonth } from './month';
 
@@ -47,6 +48,10 @@ export function AreaShell({
   const ym = useResolvedMonth(param, initialYm);
   const isTab = pathsOf(area).includes(pathname);
   useRefreshOnNewDay();
+  // 알림을 받는 기기면 앱을 열 때마다 구독을 서버에 다시 맞춘다(권한은 묻지 않는다)
+  useEffect(() => {
+    void resyncPush();
+  }, []);
 
   // 월 쿠키는 1시간 산다. 영역 화면을 열 때마다 연장한다
   useEffect(() => {

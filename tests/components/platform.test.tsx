@@ -278,6 +278,25 @@ describe('ServiceSettings', () => {
     expect(screen.getByRole('switch', { name: '가계부' })).toHaveAttribute('aria-checked', 'true');
   });
 
+  it('keeps the page when the notify state could not be read, with one line in the 알림 section', () => {
+    render(
+      <PlatformShell>
+        <ServiceSettings areas={[{ slug: 'wallet', hidden: false }]} userName="가람" version={null} notify={null} />
+      </PlatformShell>,
+    );
+    const section = screen.getByRole('heading', { name: '알림' }).closest('section') as HTMLElement;
+    expect(section).toHaveTextContent('불러오지 못했습니다');
+    expect(section.querySelector('[role="switch"]')).toBeNull();
+    // 다른 섹션은 그대로 그린다
+    expect(screen.getByRole('switch', { name: '가계부' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '완료' })).toHaveAttribute('href', '/');
+  });
+
+  it('draws no 알림 section when no notify state is given at all', () => {
+    renderSettings();
+    expect(screen.queryByRole('heading', { name: '알림' })).toBeNull();
+  });
+
   it('uses a generic message for an empty error, and omits name and version', async () => {
     m.saveAreaPref.mockRejectedValue(new Error(''));
     render(

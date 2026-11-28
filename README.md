@@ -10,8 +10,9 @@
 | **가계부** | 월 계획 · 생활비 기록 · 대출 상환표 | `/wallet` |
 | **할 일** | 둘이 같이 보는 목록. 누가·언제까지만 붙이고 끝내면 체크한다. 반복(매일·매주·매달) | `/todo` |
 | **일정** | 부부 각자의 캘린더를 끌어와 한 곳에서 본다. 조회만 한다 | `/schedule` |
+| **읽을거리** | 각자 고른 IT 피드의 새 글 · 보관 · 링크 저장. 정한 시각에 새 글 알림 | `/reading` |
 
-설정도 영역마다 따로다 - `/wallet/settings`, `/schedule/settings`. 상단 톱니가
+설정도 영역마다 따로다 - `/wallet/settings`, `/schedule/settings`, `/reading/settings`(구독 고르기). 상단 톱니가
 지금 영역의 설정을 연다.
 
 ## 가계부
@@ -39,20 +40,35 @@
 네이버 캘린더도 설정에서 연결한다. 네이버에는 OAuth가 없어 CalDAV로 붙고,
 2단계 인증 안에서 만드는 **앱 비밀번호**를 쓴다 - 캘린더에만 쓰이고 따로 폐기된다.
 
+## 읽을거리
+
+피드 목록(국내외 기술 블로그 · 디자인 · IT 뉴스 · AI)은 코드에 있다(`lib/reading/catalog.ts`). 구독·보관은
+사람마다 따로다. 요약(`/reading`)은 내가 구독한 피드의 최근 글, 보관(`/reading/saved`)은 보관한 글과
+`[+] 링크 저장`으로 넣은 글. 피드는 화면을 열 때 3시간 넘은 것만 가져온다 - 본문·요약은 저장하지 않는다.
+
+## 알림
+
+웹 푸시. 서비스 설정의 `알림`에서 켜고 시각(출근길 · 점심 · 퇴근길 · 자기 전 · 직접)과 요일을 고른다.
+iPhone은 홈 화면에 추가한 앱에서만 받는다. 정해진 시각의 알림은 앱 안의 1분 틱이 보낸다 - 운영
+컨테이너에서만 돈다(`NOTIFY_TICK=on`). VAPID 키는 SSM `/home/prod/VAPID_*`에 두고, 없으면 알림만 꺼진다.
+
 ## 스택
 
 TypeScript · Next.js 16 App Router (`output: 'standalone'`) · Tailwind v4 ·
 MySQL(`mysql2` + 직접 쓴 SQL, ORM 없음) · Auth.js v5 카카오.
 그래프는 차트 라이브러리 없이 서버에서 SVG로 그린다.
 
-런타임 의존성은 `next`, `react`, `react-dom`, `mysql2`, `next-auth` 다섯 개다.
+런타임 의존성은 `next`, `react`, `react-dom`, `mysql2`, `next-auth`, `feedsmith`(피드 파서),
+`web-push`(웹 푸시) 일곱 개다.
 
 ## 화면 구조
 
 | 어디 | 무엇 |
 |---|---|
 | `app/page.tsx` | 허브 - 영역마다 상태 카드 + 바닥의 빠른 실행 줄 |
-| `app/settings` | 서비스 설정 - 영역 순서·보이기, 계정·로그아웃 |
+| `app/settings` | 서비스 설정 - 구성원, 알림, 영역 순서·보이기, 계정·로그아웃 |
+| `instrumentation.ts` | 서버가 뜰 때 알림의 1분 틱을 시작한다(`NOTIFY_TICK=on`일 때만) |
+| `public/sw.js` | 서비스 워커 - 웹 푸시 받기와 알림 누르기만 |
 | `app/<영역>/layout.tsx` | 영역의 뼈대(상단 바·하단 네비·토스트·빠른 실행 시트)를 `AreaLayout`으로 한 번 그린다 |
 | `app/<영역>/<탭>/loading.tsx` | 탭을 누르면 바로 뜨는 그 화면 모양의 스켈레톤 |
 | `components/ui/` | 원시 컴포넌트(시트, 토스트, 카드, 목록 줄, 금액, 키패드, 월 격자 ...) |

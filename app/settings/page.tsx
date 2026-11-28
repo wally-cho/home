@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { auth, currentUser } from '@/auth';
 import { arrangeAreas, getAreaPrefs } from '@/lib/area-prefs';
 import { getMembersCached } from '@/lib/members';
+import { getNotifyState } from '@/lib/notify/state';
 import { PlatformShell } from '@/components/platform/PlatformShell';
 import { ServiceSettings } from '@/components/platform/ServiceSettings';
 
@@ -15,7 +16,16 @@ export default async function ServiceSettingsPage() {
   const me = await currentUser();
   if (!me) redirect('/login');
 
-  const [session, prefs, members] = await Promise.all([auth(), getAreaPrefs(), getMembersCached()]);
+  const [session, prefs, members, notify] = await Promise.all([
+    auth(),
+    getAreaPrefs(),
+    getMembersCached(),
+    // 알림 상태를 못 읽어도 서비스 설정은 열려야 한다 - 알림 섹션만 '불러오지 못했습니다'
+    getNotifyState(me).catch((err) => {
+      console.warn('[settings] 알림 설정을 읽지 못했습니다', err);
+      return null;
+    }),
+  ]);
   const areas = arrangeAreas(prefs).map((x) => ({ slug: x.area.slug, hidden: x.hidden }));
 
   return (
@@ -27,6 +37,8 @@ export default async function ServiceSettingsPage() {
         version={process.env.APP_VERSION ?? null}
         members={members.map((m) => ({ kakao_id: m.kakao_id, name: m.name, hue: m.hue }))}
         me={me}
+        // 공개키는 런타임 환경변수다(NEXT_PUBLIC_ 아님). 서버가 읽어 넘긴다
+        notify={notify}
       />
     </PlatformShell>
   );

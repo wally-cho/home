@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { db, transaction, BOOK_ID } from './db';
 import { currentUser, signOut as authSignOut } from '@/auth';
-import { AREAS, WALLET, SCHEDULE, TODO, pathsOf, type Area } from './areas';
+import { AREAS, WALLET, SCHEDULE, TODO, READING, pathsOf, type Area } from './areas';
 import { findCalendars } from './caldav';
 import { disconnectSource, upsertSource } from './calendar';
 import { getLoanSchedule } from './loans';
@@ -19,6 +19,22 @@ import {
   updateTodoRow,
 } from './todo';
 import type { ActionResult } from './result';
+import { bundleSlugs, feedBySlug } from './reading/catalog';
+import { fetchTitle } from './reading/link';
+import { forceFeeds, refreshFeeds } from './reading/fetch';
+import {
+  addSubscriptions,
+  removeSubscription,
+  replaceSubscriptions,
+  restoreSavedRow,
+  saveItemRow,
+  saveLinkRow,
+  subscribedSlugs,
+  unsaveItemRow,
+} from './reading/writes';
+import { kindByKey } from './notify/kinds';
+import { deviceCount, sendToPerson, vapid } from './notify/push';
+import { removePushSubscription, upsertPushSubscription, writeNotifyPref } from './notify/writes';
 import {
   InputError,
   text as parseText,
@@ -29,6 +45,12 @@ import {
   parseId,
   parseItemInput,
   parseTodoInput,
+  parseBundle,
+  parseLinkUrl,
+  parseNotifyPref,
+  parsePushSubscription,
+  parseSlug,
+  parseSlugList,
   planAmount,
   ym as parseYm,
 } from './validate';
@@ -631,4 +653,202 @@ export async function saveMemberName(kakaoId: string, name: string) {
 /** 색만 바꾼다(서비스 설정의 색 견본). saveMember의 한 갈래 */
 export async function saveMemberColor(kakaoId: string, hue: number) {
   return saveMember(kakaoId, { hue });
+}
+
+// ── 읽을거리 ────────────────────────────────────────────────
+
+function refreshReading() {
+  refreshArea(READING);
+}
+
+const knownFeed = (slug: string) => !!feedBySlug(slug);
+
+/** 구독을 더한다. `{ subscribed }` = 지금 내 구독 전부(카탈로그 순서) */
+export async function subscribeFeed(slug: string) {
+  const who = await requireUser();
+  return run(async () => {
+    const s = parseSlug(slug, knownFeed);
+    const subscribed = await transaction(async (tx) => {
+      await addSubscriptions(tx, who, [s]);
+      return subscribedSlugs(tx, who);
+    });
+    refreshReading();
+    return { subscribed };
+  });
+}
+
+export async function unsubscribeFeed(slug: string) {
+  const who = await requireUser();
+  return run(async () => {
+    const s = parseSlug(slug, knownFeed);
+    const subscribed = await transaction(async (tx) => {
+      await removeSubscription(tx, who, s);
+      return subscribedSlugs(tx, who);
+    });
+    refreshReading();
+    return { subscribed };
+  });
+}
+
+/**
+ * 구독을 이 목록 그대로 맞춘다. 구독 설정의 즉시 저장이 가장 새 상태 하나를 보낸다 - 실패하면 화면은
+ * 서버가 마지막으로 돌려준 `subscribed`로 되돌린다.
+ */
+export async function saveSubscriptions(slugs: string[]) {
+  const who = await requireUser();
+  return run(async () => {
+    const list = parseSlugList(slugs, knownFeed);
+    const subscribed = await transaction(async (tx) => {
+      await replaceSubscriptions(tx, who, list);
+      return subscribedSlugs(tx, who);
+    });
+    refreshReading();
+    return { subscribed };
+  });
+}
+
+/** 추천 묶음을 **더한다**. 이미 고른 구독은 그대로 둔다 */
+export async function applyBundle(key: string) {
+  const who = await requireUser();
+  return run(async () => {
+    const bundle = parseBundle(key);
+    const subscribed = await transaction(async (tx) => {
+      await addSubscriptions(tx, who, bundleSlugs(bundle));
+      return subscribedSlugs(tx, who);
+    });
+    refreshReading();
+    return { subscribed };
+  });
+}
+
+/**
+ * 새로고침(지금 당장). 3시간을 기다리지 않고 내 구독을 가져오되, 60초 안에 가져온 피드는 다시 받지 않는다.
+ * `{ fetched, failed }` - 둘 다 0이면 방금 가져온 것이다(화면은 `방금 가져왔습니다`). 최대 12초
+ */
+export async function refreshReadingNow() {
+  const who = await requireUser();
+  return run(async () => {
+    const slugs = await forceFeeds(who);
+    const out = await refreshFeeds(slugs);
+    if (slugs.length) refreshReading();
+    return out;
+  });
+}
+
+/** 보관. 5초 되돌리기는 unsaveReading */
+export async function saveReading(itemId: number) {
+  const who = await requireUser();
+  return run(async () => {
+    const id = parseId(itemId, '글');
+    await transaction((tx) => saveItemRow(tx, who, id));
+    refreshReading();
+  });
+}
+
+/** 보관 해제(소프트). 5초 되돌리기는 restoreReading */
+export async function unsaveReading(itemId: number) {
+  const who = await requireUser();
+  return run(async () => {
+    await unsaveItemRow(db, who, parseId(itemId, '글'));
+    refreshReading();
+  });
+}
+
+/** 보관 해제 되돌리기. 원래 보관 시각 그대로라 보관 목록의 자리가 바뀌지 않는다 */
+export async function restoreReading(itemId: number) {
+  const who = await requireUser();
+  return run(async () => {
+    await restoreSavedRow(db, who, parseId(itemId, '글'));
+    refreshReading();
+  });
+}
+
+/**
+ * 링크 저장. 제목은 서버가 가져온다(IP 차단 경로, 5초) - **트랜잭션 밖에서** 받은 뒤 저장한다.
+ * 막힌 주소면 아무것도 저장하지 않고 `이 주소는 저장할 수 없습니다`. 시간 초과·연결 실패·HTML 아님은
+ * 저장하고 제목은 주소다. `{ id, title, already }`
+ */
+export async function saveLink(url: string) {
+  const who = await requireUser();
+  return run(async () => {
+    const href = parseLinkUrl(url);
+    const got = await fetchTitle(href);
+    // 사설·메타데이터 IP나 localhost류로 가는 주소는 저장하지도 않는다(리디렉션으로 가도 같다)
+    if (got.blocked) throw new InputError('이 주소는 저장할 수 없습니다');
+    const title = got.title ?? href;
+    const out = await transaction((tx) => saveLinkRow(tx, who, href, [...title].slice(0, 200).join('')));
+    refreshReading();
+    return out;
+  });
+}
+
+// ── 알림 ────────────────────────────────────────────────────
+
+function refreshNotify() {
+  revalidatePath('/settings');
+  revalidatePath('/');
+}
+
+/**
+ * 이 기기의 푸시 구독을 저장한다. 앱을 열 때마다 불러 맞춘다(iOS가 조용히 바꾼 구독을 흡수한다).
+ * endpoint는 브라우저 회사의 푸시 서버만 받는다(lib/validate.ts의 isPushEndpoint).
+ * `{ resubscribe: true }`면 푸시 서버가 죽었다고 한 구독이라 저장하지 않았다 - 화면은 그 구독을
+ * `unsubscribe()`하고 새로 구독해 다시 부른다.
+ */
+export async function savePushSubscription(sub: unknown, label?: string) {
+  const who = await requireUser();
+  return run(async () => {
+    const s = parsePushSubscription(sub, label);
+    const out = await upsertPushSubscription(db, who, s);
+    // 다시 그리지 않는다 - 셸이 앱을 열 때마다 부르므로, 재검증하면 열 때마다 허브 카드·영역 화면이 다시 돈다
+    return out;
+  });
+}
+
+/** 이 기기 끄기 */
+export async function deletePushSubscription(endpoint: string) {
+  const who = await requireUser();
+  return run(async () => {
+    if (typeof endpoint !== 'string' || endpoint.length > 1024) throw new InputError('잘못된 구독입니다');
+    await removePushSubscription(db, who, endpoint);
+    // 다시 그리지 않는다 - 설정 화면은 이 기기 상태를 클라이언트에서 정한다
+  });
+}
+
+/** 알림 설정 한 줄. 줄 세운 즉시 저장 */
+export async function saveNotifyPref(
+  kind: string,
+  pref: { enabled: boolean; atMin: number | null; days: number | null },
+) {
+  const who = await requireUser();
+  return run(async () => {
+    const k = typeof kind === 'string' ? kindByKey(kind) : undefined;
+    if (!k) throw new InputError('잘못된 알림입니다');
+    const p = parseNotifyPref(k.type, pref);
+    await writeNotifyPref(db, who, k.key, p);
+    refreshNotify();
+  });
+}
+
+/**
+ * 테스트 알림. 서비스 설정의 버튼은 `endpoint`를 넘겨 **누른 기기 하나로만** 보낸다. 인자가 없으면 내 기기 전부.
+ * 실기기 확인용이라 기록(notification)을 남기지 않는다. 푸시 서버가 404·410이면 그 구독을 지우고
+ * `구독이 만료됐습니다` - 화면은 이 기기 상태를 '연결이 끊겼습니다'로 바꾼다.
+ */
+export async function sendTestPush(endpoint?: string) {
+  const who = await requireUser();
+  return run(async () => {
+    if (!vapid()) throw new InputError('이 서버에서는 알림을 보낼 수 없습니다');
+    if (endpoint !== undefined && (typeof endpoint !== 'string' || endpoint.length > 1024)) {
+      throw new InputError('잘못된 구독입니다');
+    }
+    if ((await deviceCount(who, endpoint)) === 0) throw new InputError('알림을 받을 기기가 없습니다');
+    const r = await sendToPerson(
+      who,
+      { title: '테스트 알림', body: '알림이 잘 도착했습니다', url: '/settings', tag: 'test' },
+      { ttl: 60, endpoint },
+    );
+    if (r.sent === 0) throw new InputError(r.gone ? '구독이 만료됐습니다. 알림을 다시 켜 주세요' : '보내지 못했습니다');
+    return { sent: r.sent };
+  });
 }

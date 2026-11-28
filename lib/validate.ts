@@ -250,3 +250,111 @@ export function parseTodoInput(
   if (repeatRule && !dueOn) dueOn = todayYmd;
   return { title, memo: text(raw.memo, 200, '메모'), assignee, dueOn, repeatRule };
 }
+
+/* ── 읽을거리 ─────────────────────────────────────────────── */
+
+/** 카탈로그 slug 하나. 모르는 것은 받지 않는다(`known`은 lib/reading/catalog.ts의 slug들) */
+export function parseSlug(v: unknown, known: (slug: string) => boolean): string {
+  if (typeof v !== 'string' || !known(v)) fail('잘못된 피드입니다');
+  return v;
+}
+
+/** 구독할 slug 전부. 겹친 것은 하나로 */
+export function parseSlugList(v: unknown, known: (slug: string) => boolean): string[] {
+  if (!Array.isArray(v) || v.length > 500) fail('잘못된 피드입니다');
+  return [...new Set(v.map((s) => parseSlug(s, known)))];
+}
+
+export type BundleInput = 'design' | 'backend' | 'both';
+
+export function parseBundle(v: unknown): BundleInput {
+  if (v !== 'design' && v !== 'backend' && v !== 'both') fail('잘못된 묶음입니다');
+  return v;
+}
+
+/** 링크 저장 주소. 스킴이 없으면 https://를 붙인다. http/https만, 700자, 아이디가 든 주소는 안 받는다 */
+export function parseLinkUrl(v: unknown): string {
+  const raw = text(v, 700, '주소');
+  if (!raw) fail('주소를 넣어주세요');
+  const withScheme = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
+  let u: URL;
+  try {
+    u = new URL(withScheme);
+  } catch {
+    fail('주소를 다시 확인해 주세요');
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') fail('http나 https 주소만 저장합니다');
+  if (!u.hostname || !u.hostname.includes('.') || u.username || u.password)
+    fail('주소를 다시 확인해 주세요');
+  if (u.href.length > 700) fail('주소는 700자까지입니다');
+  return u.href;
+}
+
+/* ── 알림 ─────────────────────────────────────────────────── */
+
+/**
+ * 푸시 서버 호스트 허용 목록. 서버는 클라이언트가 준 endpoint로 POST한다 - CalDAV가 네이버 출처 밖으로
+ * 안 나가는 것과 같은 이유로, 브라우저 회사의 푸시 서버가 아니면 저장하지도 보내지도 않는다.
+ */
+export function isPushEndpoint(v: unknown): v is string {
+  if (typeof v !== 'string' || v.length > 1024) return false;
+  let u: URL;
+  try {
+    u = new URL(v);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== 'https:' || u.username || u.password) return false;
+  if (u.port !== '' && u.port !== '443') return false;
+  const h = u.hostname.toLowerCase();
+  return (
+    h === 'fcm.googleapis.com' ||
+    h === 'updates.push.services.mozilla.com' ||
+    h === 'push.apple.com' ||
+    h.endsWith('.push.apple.com') ||
+    h.endsWith('.notify.windows.com')
+  );
+}
+
+const B64URL = /^[A-Za-z0-9_-]+={0,2}$/;
+
+export interface PushSubscriptionInput {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+  label: string | null;
+}
+
+/** `PushSubscription.toJSON()` 모양. p256dh는 65바이트(base64url 87자 안팎), auth는 16바이트(22자 안팎) */
+export function parsePushSubscription(v: unknown, label?: unknown): PushSubscriptionInput {
+  const o = v as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } } | null;
+  if (!o || typeof o !== 'object') fail('잘못된 구독입니다');
+  if (!isPushEndpoint(o.endpoint)) fail('지원하지 않는 알림 서버입니다');
+  const p256dh = o.keys?.p256dh;
+  const auth = o.keys?.auth;
+  if (typeof p256dh !== 'string' || !B64URL.test(p256dh) || p256dh.length < 80 || p256dh.length > 128)
+    fail('잘못된 구독입니다');
+  if (typeof auth !== 'string' || !B64URL.test(auth) || auth.length < 16 || auth.length > 64)
+    fail('잘못된 구독입니다');
+  return { endpoint: o.endpoint, p256dh, auth, label: text(label, 40, '기기 이름') };
+}
+
+export interface NotifyPrefInput {
+  enabled: boolean;
+  /** KST 분 0~1439. 사건형은 null */
+  atMin: number | null;
+  /** 요일 비트 1~127. 사건형은 null */
+  days: number | null;
+}
+
+/** 알림 설정 한 줄. 범위는 028의 CHECK와 같다 */
+export function parseNotifyPref(type: 'daily' | 'event', v: unknown): NotifyPrefInput {
+  const o = v as { enabled?: unknown; atMin?: unknown; days?: unknown } | null;
+  if (!o || typeof o !== 'object' || typeof o.enabled !== 'boolean') fail('잘못된 알림 설정입니다');
+  if (type === 'event') return { enabled: o.enabled, atMin: null, days: null };
+  const at = int(o.atMin);
+  if (at === null || at < 0 || at > 1439) fail('잘못된 시각입니다');
+  const days = int(o.days);
+  if (days === null || days < 1 || days > 127) fail('요일을 하나는 골라주세요');
+  return { enabled: o.enabled, atMin: at, days };
+}

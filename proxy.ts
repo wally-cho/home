@@ -15,7 +15,10 @@ import type { NextRequest } from 'next/server';
 
 // `/privacy`는 구글이 로그인 없이 읽어야 한다. OAuth 동의 화면을 게시하려면
 // 개인정보처리방침 주소가 공개로 열려 있어야 하고, 막아두면 게시가 반려된다.
-const PUBLIC_PATHS = ['/login', '/privacy', '/api/auth', '/api/health'];
+// `/sw.js`(서비스 워커)는 브라우저가 백그라운드로 다시 받아 업데이트를 확인한다. 세션이 만료된 순간
+// 로그인으로 리디렉션하면 서비스 워커 스크립트는 리디렉션을 받지 않아 업데이트가 실패한다. 내용은
+// 비밀이 아니다. matcher에서 빼지는 않는다 - 오리진 검증은 그대로 받는다.
+const PUBLIC_PATHS = ['/login', '/privacy', '/api/auth', '/api/health', '/sw.js'];
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
