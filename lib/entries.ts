@@ -211,9 +211,7 @@ export interface EntryContext {
   memos: Record<number, string[]>;
   /** 새 기록의 기본 지급 수단 = 계획의 유동 예산 그룹이 쓰는 수단 */
   defaultMethodId: number | null;
-  /** 그 달 유동 예산과 쓴 돈. 남은 돈 = budget - spent (음수면 넘음) */
-  budget: number;
-  spent: number;
+  /** 그 달 유동 예산에서 남은 돈 = 예산 - 그 달 기록 합. 음수면 넘었다(문구는 budgetState) */
   budgetLeft: number;
 }
 
@@ -242,8 +240,6 @@ export const getEntryContext = cache(async function getEntryContext(
     order,
     memos,
     defaultMethodId: groups.find((g) => g.isVariable)?.methodId ?? null,
-    budget,
-    spent,
     budgetLeft: budget - spent,
   };
 });

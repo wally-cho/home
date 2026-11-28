@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState, useTransition } from 'react';
+import { useRef, useState } from 'react';
 import { areaBySlug, type Area } from '@/lib/areas';
 import { saveAreaPref, signOut } from '@/lib/actions';
 import { unwrap } from '@/lib/result';
@@ -13,6 +13,8 @@ import { IconButton } from '../ui/IconButton';
 import { AreaTile } from '../shell/AreaTile';
 import { SettingsBar } from '../shell/SettingsBar';
 
+type Row = { slug: string; hidden: boolean };
+
 const UP = <path d="M6 15l6-6 6 6" />;
 const DOWN = <path d="M6 9l6 6 6-6" />;
 
@@ -21,7 +23,7 @@ const DOWN = <path d="M6 9l6 6 6-6" />;
  * 영역의 것(카테고리, 캘린더 연결)은 각 영역 설정에 둔다. 사람별 설정은 만들지 않는다 -
  * 둘이 같은 순서·같은 영역을 본다.
  *
- * 순서와 보이기는 누르는 즉시 저장한다. 실패하면 되돌리고 토스트로 말한다.
+ * 순서와 보이기는 누르는 즉시 저장한다. 실패하면 서버가 받아 준 마지막 상태로 되돌리고 토스트로 말한다.
  */
 export function ServiceSettings({
   areas: initial,
@@ -35,39 +37,69 @@ export function ServiceSettings({
 }) {
   const toast = useToast();
   const [rows, setRows] = useState(initial);
-  const [pending, start] = useTransition();
+  const [saving, setSaving] = useState(0);
+  // 화면에 보이는 마지막 상태(빠른 연속 탭도 앞 탭 위에 쌓인다)와 서버가 마지막으로 받아 준 상태
+  const current = useRef(initial);
+  const confirmed = useRef(initial);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const seq = useRef(0);
   const visible = rows.filter((r) => !r.hidden).length;
 
-  const commit = (next: typeof rows) => {
-    const prev = rows;
+  /**
+   * 바꾸고 저장한다. 저장은 한 번에 하나씩, 순서대로 - 먼저 보낸 것이 나중에 도착해 새 순서를
+   * 덮지 않게. 저장할 것은 언제나 전체 상태라 줄 서 있는 동안 더 새 것이 오면 앞 것은 건너뛴다.
+   * 실패하면 서버가 마지막으로 받아 준 상태로 되돌린다(직전 탭의 상태가 아니라).
+   */
+  const commit = (change: (r: Row[]) => Row[] | null) => {
+    const next = change(current.current);
+    if (!next) return;
+    current.current = next;
     setRows(next);
-    start(async () => {
+    const my = ++seq.current;
+    setSaving((n) => n + 1);
+    queue.current = queue.current.then(async () => {
       try {
+        if (my !== seq.current) return;
         unwrap(
           await saveAreaPref(
             next.map((r) => r.slug),
             next.filter((r) => r.hidden).map((r) => r.slug),
           ),
         );
+        confirmed.current = next;
       } catch (e) {
-        setRows(prev);
-        toast((e as Error).message || '저장하지 못했습니다');
+        if (my === seq.current) {
+          current.current = confirmed.current;
+          setRows(confirmed.current);
+          toast((e as Error).message || '저장하지 못했습니다');
+        }
+      } finally {
+        setSaving((n) => n - 1);
       }
     });
   };
 
-  const move = (i: number, dir: -1 | 1) => {
-    const j = i + dir;
-    if (j < 0 || j >= rows.length) return;
-    const next = [...rows];
-    [next[i], next[j]] = [next[j], next[i]];
-    commit(next);
-  };
+  const move = (slug: string, dir: -1 | 1) =>
+    commit((r) => {
+      const i = r.findIndex((x) => x.slug === slug);
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= r.length) return null;
+      const next = [...r];
+      [next[i], next[j]] = [next[j], next[i]];
+      return next;
+    });
+
+  const setHidden = (slug: string, hidden: boolean) =>
+    commit((r) => {
+      const next = r.map((x) => (x.slug === slug ? { ...x, hidden } : x));
+      // 영역을 하나는 남긴다 - 다 숨기면 허브가 빈다
+      return next.some((x) => !x.hidden) ? next : null;
+    });
 
   return (
     <>
       <SettingsBar title="서비스 설정" />
-      <main className="ui-screen settings-svc" aria-busy={pending || undefined}>
+      <main className="ui-screen settings-svc" aria-busy={saving > 0 || undefined}>
         <Section title="영역" aside={`${visible}개 보임`}>
           <Card flush>
             {rows.map((r, i) => {
@@ -82,22 +114,20 @@ export function ServiceSettings({
                     checked={!r.hidden}
                     // 영역을 하나는 남긴다 - 다 숨기면 허브가 빈다
                     disabled={last}
-                    onChange={(on) =>
-                      commit(rows.map((x) => (x.slug === r.slug ? { ...x, hidden: !on } : x)))
-                    }
+                    onChange={(on) => setHidden(r.slug, !on)}
                   />
                   <span className="svc-ord">
                     <IconButton
                       label={`${area.name} 위로`}
                       icon={UP}
                       disabled={i === 0}
-                      onClick={() => move(i, -1)}
+                      onClick={() => move(r.slug, -1)}
                     />
                     <IconButton
                       label={`${area.name} 아래로`}
                       icon={DOWN}
                       disabled={i === rows.length - 1}
-                      onClick={() => move(i, 1)}
+                      onClick={() => move(r.slug, 1)}
                     />
                   </span>
                 </div>

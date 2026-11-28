@@ -277,11 +277,11 @@ describe('PlanScreen inline amount edge cases', () => {
 
   it('does not rewrite an exact won amount when the shown text is unchanged', async () => {
     const g = groups();
-    Object.assign(g[1].items[0], { amount: 366_891, regularAmount: 366_891 });
+    Object.assign(g[1].items[0], { amount: 351_234, regularAmount: 351_234 });
     view(props({ groups: g }));
     fireEvent.click(hit('원리금'));
     const cell = screen.getByRole('textbox', { name: '주택대출 A 금액 (만원)' });
-    expect(cell).toHaveValue('36.69');
+    expect(cell).toHaveValue('35.12');
     fireEvent.blur(cell);
     await flush();
     expect(a.setItemAmount).not.toHaveBeenCalled();
@@ -325,21 +325,21 @@ describe('PlanScreen item sheet', () => {
 
   it('inserts the exact schedule amount and saves it to the won', async () => {
     const g = groups();
-    g[1].items[0].loanSuggestion = 366_891;
+    g[1].items[0].loanSuggestion = 351_234;
     view(props({ groups: g }));
     fireEvent.click(hit('원리금'));
     fireEvent.click(hit('주택대출 A'));
     const d = within(dialog());
-    fireEvent.click(d.getByRole('button', { name: '주택대출 A 상환표 366,891원 넣기' }));
-    expect(d.getByLabelText('금액 (만원)')).toHaveValue('36.69');
+    fireEvent.click(d.getByRole('button', { name: '주택대출 A 상환표 351,234원 넣기' }));
+    expect(d.getByLabelText('금액 (만원)')).toHaveValue('35.12');
     fireEvent.click(d.getByRole('button', { name: /저장$/ }));
     await flush();
-    expect(a.saveItem).toHaveBeenCalledWith(expect.objectContaining({ id: 21, amount: 366_891 }));
+    expect(a.saveItem).toHaveBeenCalledWith(expect.objectContaining({ id: 21, amount: 351_234 }));
   });
 
   it('typing over the inserted amount goes back to 만원 input', async () => {
     const g = groups();
-    g[1].items[0].loanSuggestion = 366_891;
+    g[1].items[0].loanSuggestion = 351_234;
     view(props({ groups: g }));
     fireEvent.click(hit('원리금'));
     fireEvent.click(hit('주택대출 A'));

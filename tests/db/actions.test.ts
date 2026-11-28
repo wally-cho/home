@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { getPlan } from '@/lib/plan';
 import { SCHEDULE, pathsOf } from '@/lib/areas';
 import { unwrap } from '@/lib/result';
+import { CAL_COLORS } from '@/lib/calendar';
 import { describeDb, idOf, insert, itemIdOf, one, q } from './helpers';
 
 /**
@@ -629,7 +630,7 @@ describeDb('calendar connections', () => {
       `INSERT INTO calendar_source (owner, provider, account, credential, color, sort_order, synced_at, synced_year)
        VALUES (?, ?, ?, ?, '#5b8def', 0, UTC_TIMESTAMP(), '2026')`,
       [
-        over.owner ?? '규민',
+        over.owner ?? '가람',
         over.provider ?? 'google',
         over.account ?? 'a@example.com',
         over.credential ?? 'refresh',
@@ -675,7 +676,7 @@ describeDb('calendar connections', () => {
   it('ignores a blank new name', async () => {
     const id = await source();
     await A.renameCalendar(id, '   ');
-    expect((await one('SELECT owner FROM calendar_source WHERE id = ?', [id])).owner).toBe('규민');
+    expect((await one('SELECT owner FROM calendar_source WHERE id = ?', [id])).owner).toBe('가람');
   });
 
   it('connects Naver only after the credentials work, with the next color', async () => {
@@ -685,7 +686,7 @@ describeDb('calendar connections', () => {
     const row = await one(
       `SELECT owner, account, credential, color, sort_order FROM calendar_source WHERE provider = 'naver'`,
     );
-    expect(row).toMatchObject({ owner: '아내', account: 'wife', color: '#c98ba0', sort_order: 10 });
+    expect(row).toMatchObject({ owner: '아내', account: 'wife', color: CAL_COLORS[1], sort_order: 10 });
     expect(JSON.parse(row.credential)).toEqual({ id: 'wife', password: 'app-pass' });
   });
 

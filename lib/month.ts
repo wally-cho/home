@@ -53,13 +53,6 @@ export function shiftYm(ym: string, delta: number): string {
   return ymOf(Math.floor(t / 12), (t % 12) + 1);
 }
 
-/** 두 달 사이의 개월 수 (같은 달이면 1) */
-export function monthsBetween(fromYm: string, toYm: string): number {
-  const a = parseYm(fromYm);
-  const b = parseYm(toYm);
-  return b.y * 12 + b.m - (a.y * 12 + a.m) + 1;
-}
-
 /** 결제일. 32는 말일을 뜻한다 */
 export function payDayOf(ym: string, payDay: number): number {
   return payDay === 32 ? daysInMonth(ym) : Math.min(payDay, daysInMonth(ym));
@@ -70,10 +63,6 @@ const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 export function dowOf(ym: string, day: number): string {
   const { y, m } = parseYm(ym);
   return DOW[new Date(y, m - 1, day).getDay()];
-}
-
-export function dayOf(ymd: string): number {
-  return Number(ymd.slice(8, 10));
 }
 
 /**

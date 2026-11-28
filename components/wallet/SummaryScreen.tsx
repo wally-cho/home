@@ -14,9 +14,6 @@ import { yesterdayOf } from './dates';
 import type { EntryRow as Entry } from '@/lib/types';
 import type { UpcomingPayment } from '@/lib/plan';
 
-/** 요약에 보이는 최근 기록 줄 수. 한 달치 목록은 기록 탭의 몫이다 */
-const RECENT_ROWS = 5;
-
 export interface SummaryData {
   ym: string;
   todayYmd: string;
@@ -24,8 +21,10 @@ export interface SummaryData {
   spent: number;
   /** 지난달 1일부터 같은 날짜까지 쓴 돈. 이번 달을 볼 때만, 지난달 기록이 없으면 0 */
   lastMonthSame: number;
-  /** 최근 기록(오늘·어제, 다른 달이면 마지막 두 날). 날짜 내림차순, 최대 다섯 줄 */
+  /** 최근 기록 다섯 줄(날짜 상관없이). 날짜 내림차순 */
   recent: Entry[];
+  /** 그 줄들이 있는 날의 하루치 합계와 건수(다섯 줄에 잘린 날도 하루 전체) */
+  dayTotals: Record<string, { sum: number; n: number }>;
   /** 이번 달을 볼 때만 */
   upcoming: UpcomingPayment[];
   chart: React.ReactNode;
@@ -44,6 +43,7 @@ export function SummaryScreen({
   spent,
   lastMonthSame,
   recent,
+  dayTotals,
   upcoming,
   chart,
 }: SummaryData) {
@@ -59,7 +59,7 @@ export function SummaryScreen({
     ym,
   );
 
-  const rows = recent.slice(0, RECENT_ROWS);
+  const rows = recent;
   const days = [...new Set(rows.map((e) => e.occurred_on))];
   const isThisMonth = ym === todayYmd.slice(0, 7);
   const showSplit = budget > 0 && ym >= todayYmd.slice(0, 7) && !budgetState(left).over;
@@ -116,19 +116,21 @@ export function SummaryScreen({
         <Card flush>
           {days.length === 0 && (
             <p className="ui-empty-line">
-              {isThisMonth ? '오늘·어제 기록이 없습니다' : `${parseYm(ym).m}월 기록이 없습니다`}
+              {isThisMonth ? '기록이 없습니다' : `${parseYm(ym).m}월 기록이 없습니다`}
             </p>
           )}
           {days.map((d) => {
             const list = rows.filter((e) => e.occurred_on === d);
-            const all = recent.filter((e) => e.occurred_on === d);
-            const sum = all.reduce((a, e) => a + Number(e.amount), 0);
+            const total = dayTotals[d] ?? {
+              sum: list.reduce((a, e) => a + Number(e.amount), 0),
+              n: list.length,
+            };
             return (
               <div key={d} className="home-day">
                 <div className="home-dayhead">
                   <span>{dayLabel(d, todayYmd)}</span>
                   {/* 한 건뿐이면 그 줄이 곧 합계다. 같은 숫자를 두 번 쓰지 않는다 */}
-                  {all.length > 1 && <AmountText value={sum} sign="minus" suffix={false} />}
+                  {total.n > 1 && <AmountText value={total.sum} sign="minus" suffix={false} />}
                 </div>
                 {list.map((e) => (
                   <EntryRow

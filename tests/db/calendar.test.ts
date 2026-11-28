@@ -19,7 +19,7 @@ async function source(
     `INSERT INTO calendar_source (owner, provider, account, credential, color, sort_order, archived_at)
      VALUES (?, ?, ?, ?, '#5b8def', 0, ${over.archived ? 'NOW()' : 'NULL'})`,
     [
-      over.owner ?? '규민',
+      over.owner ?? '가람',
       over.provider ?? 'google',
       over.account ?? `${over.owner ?? 'me'}@example.com`,
       over.credential === undefined ? 'refresh-token' : over.credential,
@@ -60,7 +60,7 @@ afterEach(() => {
 
 describeDb('getSources', () => {
   it('lists active sources with a connected flag and never the credential itself', async () => {
-    const a = await source({ owner: '규민' });
+    const a = await source({ owner: '가람' });
     const b = await source({ owner: '아내', provider: 'naver', credential: null });
     await source({ owner: '옛것', archived: true });
     const rows = await C.getSources();
@@ -92,12 +92,12 @@ describeDb('getEvents', () => {
   });
 
   it('leaves out events of an archived source and carries owner and color', async () => {
-    const live = await source({ owner: '규민' });
+    const live = await source({ owner: '가람' });
     const gone = await source({ owner: '옛것', archived: true });
     await event(live, 'mine', '2026-09-15');
     await event(gone, 'old', '2026-09-15');
     const rows = await C.getEvents('2026-09');
-    expect(rows.map((e) => [e.title, e.owner, e.color])).toEqual([['mine', '규민', '#5b8def']]);
+    expect(rows.map((e) => [e.title, e.owner, e.color])).toEqual([['mine', '가람', '#5b8def']]);
   });
 });
 

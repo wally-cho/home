@@ -26,11 +26,6 @@ export function won(v: number): string {
   return v.toLocaleString('ko-KR');
 }
 
-/** 부호를 붙인 만원 표기. 음수는 −(U+2212)를 쓴다 */
-export function signedMan(v: number): string {
-  return (v >= 0 ? '' : '−') + man(Math.abs(v));
-}
-
 /** 원 → 만원 한 자리. 결론 숫자와 하루치처럼 크게 읽는 값에 쓴다 - 18.43보다 18.4가 빨리 읽힌다 */
 export function man1(won: number): string {
   const s = (Math.round(won / 1000) / 10).toFixed(1).replace(/\.0$/, '');

@@ -319,7 +319,7 @@ describe('service settings page', () => {
   });
 
   it('passes the stored order with hidden areas and the account name', async () => {
-    m.session = { user: { name: '규민' } };
+    m.session = { user: { name: '가람' } };
     vi.stubEnv('APP_VERSION', 'v817ef01');
     const el = await ServiceSettingsPage();
     const settings = propsOf(el).children as ReactElement<Props>;
@@ -328,7 +328,7 @@ describe('service settings page', () => {
       { slug: 'schedule', hidden: true },
       { slug: 'wallet', hidden: false },
     ]);
-    expect(settings.props.userName).toBe('규민');
+    expect(settings.props.userName).toBe('가람');
     expect(settings.props.version).toBe('v817ef01');
     vi.unstubAllEnvs();
   });
@@ -354,7 +354,7 @@ describe('wallet home page', () => {
     );
   });
 
-  it('passes today and yesterday, last month to date and this month’s upcoming payments', async () => {
+  it('passes the latest five entries, last month to date and upcoming payments', async () => {
     const el = await HomePage({ searchParams: Promise.resolve({}) });
     const p = propsOf(el);
     expect(p.ym).toBe('2026-11');
@@ -362,7 +362,10 @@ describe('wallet home page', () => {
     expect(p.spent).toBe(10_000);
     expect(p.lastMonthSame).toBe(7000);
     expect(m.spentUntil).toHaveBeenCalledWith('2026-10', 28);
-    expect((p.recent as { id: number }[]).map((e) => e.id)).toEqual([5, 4]);
+    // 날짜와 상관없이 마지막 다섯 줄. 이번 달이 넷뿐이라 지난달 끝에서 채운다
+    expect((p.recent as { id: number }[]).map((e) => e.id)).toEqual([5, 4, 3, 2, 5]);
+    expect(m.getEntries).toHaveBeenCalledWith('2026-10');
+    expect(p.dayTotals).toMatchObject({ '2026-11-28': { sum: 2000, n: 2 } });
     // 달을 넘는 7일 안 결제
     expect(m.getUpcoming).toHaveBeenCalledWith('2026-11-28', 7);
     expect(p.upcoming).toEqual([expect.objectContaining({ ymd: '2026-11-29', name: '스트리밍' })]);
@@ -375,12 +378,13 @@ describe('wallet home page', () => {
     expect(p.upcoming).toEqual([]);
     expect(m.getUpcoming).not.toHaveBeenCalled();
     expect(p.lastMonthSame).toBe(0);
-    // 다른 달이면 그 달의 마지막 두 날
-    expect((p.recent as { id: number }[]).map((e) => e.id)).toEqual([5, 4]);
+    // 다른 달이면 그 달의 마지막 다섯 줄만(지난달로 채우지 않는다)
+    expect((p.recent as { id: number }[]).map((e) => e.id)).toEqual([5, 4, 3, 2]);
+    expect(m.getEntries).not.toHaveBeenCalledWith('2026-08');
     expect(propsOf(p.chart).lastDay).toBe(30);
   });
 
-  it('includes yesterday from last month on the 1st', async () => {
+  it('fills from last month early in the month', async () => {
     const mod = await import('@/lib/month');
     const spy = vi
       .spyOn(mod, 'today')
@@ -389,7 +393,7 @@ describe('wallet home page', () => {
       ym === '2026-11' ? [entry(9, '30', 500), entry(8, '29', 700)] : [],
     );
     const p = propsOf(await HomePage({ searchParams: Promise.resolve({ m: '2026-12' }) }));
-    expect((p.recent as { id: number }[]).map((e) => e.id)).toEqual([9]);
+    expect((p.recent as { id: number }[]).map((e) => e.id)).toEqual([9, 8]);
     expect(m.getEntries).toHaveBeenCalledWith('2026-11');
     spy.mockRestore();
   });

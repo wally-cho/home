@@ -1,5 +1,11 @@
 import mysql from 'mysql2/promise';
-import { assertSafeTestDbUrl, seedSchemaOf } from './guard';
+import {
+  SERVER_IDENTITY_SQL,
+  assertNotProductionServer,
+  assertSafeTestDbUrl,
+  seedSchemaOf,
+  type ServerIdentity,
+} from './guard';
 
 /**
  * 테스트 DB를 마이그레이션 직후 상태(002 시드 포함)로 되돌린다.
@@ -24,6 +30,15 @@ async function connection(url: string): Promise<mysql.Connection> {
     timezone: 'Z',
     dateStrings: ['DATE'],
   });
+  // 테스트마다 지우고 다시 채우는 커넥션이다. 여기서도 서버를 한 번 더 확인한다
+  const [who] = await conn.query<(mysql.RowDataPacket & ServerIdentity)[]>(SERVER_IDENTITY_SQL);
+  try {
+    assertNotProductionServer(who[0]);
+  } catch (err) {
+    await conn.end();
+    conn = null;
+    throw err;
+  }
   await conn.query("SET time_zone = '+00:00'");
   return conn;
 }

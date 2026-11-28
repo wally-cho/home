@@ -249,7 +249,7 @@ describeDb('calendar source writes', () => {
     const a = await transaction((tx) =>
       upsertSource(tx, { provider: 'naver', account: 'wife', owner: '아내', credential: 'c1' }),
     );
-    await q(`UPDATE calendar_source SET owner = '헤니', archived_at = NOW() WHERE id = ?`, [a]);
+    await q(`UPDATE calendar_source SET owner = '나래', archived_at = NOW() WHERE id = ?`, [a]);
     const b = await transaction((tx) =>
       upsertSource(tx, { provider: 'naver', account: 'wife', owner: '다른이름', credential: 'c2' }),
     );
@@ -257,7 +257,7 @@ describeDb('calendar source writes', () => {
     expect(
       await one(`SELECT owner, credential, archived_at FROM calendar_source WHERE id = ?`, [a]),
     ).toEqual({
-      owner: '헤니',
+      owner: '나래',
       credential: 'c2',
       archived_at: null,
     });

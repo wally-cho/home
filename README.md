@@ -20,7 +20,7 @@
 | 축 | 하는 일 | 경로 |
 |---|---|---|
 | **월 계획** | 항목 → 세부항목 2단. 결제일·지급 수단·기간. 잔액은 계산값 | `/wallet/plan` |
-| **생활비 기록** | 달력에 일별 지출. 유동 예산 대비 소진율 | `/wallet/log` |
+| **생활비 기록** | 그 달 기록 목록과 카테고리 칩(합계·건수, 누르면 거른다). 검색은 모든 달의 메모·카테고리·수단을 찾고 숫자만 넣으면 그 금액도 찾는다. 유동 예산에서 얼마 남았나 | `/wallet/log` |
 | **대출 상환표** | 은행이 준 표를 그대로 넣고 계획에 그 달 값을 제안. 표가 없는 대출은 원금·이자를 고친다 | `/wallet/loans` |
 
 이번 달 결론은 가계부 요약(`/wallet`)에 있다. `/`는 허브다 - 영역마다 상태 카드가 있고 바닥의 `+ 생활비 기록`이 허브 위에서 기록 시트를 연다. 영역 순서와 계정은 서비스 설정(`/settings`).
@@ -29,7 +29,8 @@
 
 구글 캘린더를 설정에서 연결하면 읽어온다. **읽기만 하고 만들거나 고치지 않는다.**
 화면을 열 때 마지막 동기화가 24시간을 넘었으면 그때 가져오고, 새로고침 버튼은 즉시
-가져온다. 크론을 따로 두지 않는다.
+가져온다. 크론을 따로 두지 않는다. 화면은 하나다 - 달력 아래에 고른 날부터 그 달 끝까지의
+목록이 붙는다(옛 `/schedule/list`는 `/schedule`로 보낸다). 사람은 색으로 구분한다.
 
 네이버 캘린더도 설정에서 연결한다. 네이버에는 OAuth가 없어 CalDAV로 붙고,
 2단계 인증 안에서 만드는 **앱 비밀번호**를 쓴다 - 캘린더에만 쓰이고 따로 폐기된다.
@@ -65,6 +66,8 @@ npm run migrate       # migrations/*.sql 적용
 npm run migrate -- --until 017   # 그 번호까지만 (배포 순서는 CLAUDE.md '배포는 세 단계다')
 npm run loans:import  # data/*.csv 상환표 넣기
 npm run typecheck && npm run lint && npm run build
+npm run test:db:up    # 테스트용 MySQL 8.4 (127.0.0.1:13307, 운영과 무관)
+npm test              # unit · dom · db 세 갈래. db 갈래는 돌 때마다 자기 DB를 만들고 지운다
 ```
 
 `.env.local`이 필요하다. 값은 AWS SSM `/home/prod/*`에 있다.
@@ -77,6 +80,10 @@ npm run typecheck && npm run lint && npm run build
 
 master에 push하면 GitHub Actions가 이미지를 만들어 EC2에 올린다.
 자세한 절차와 삭제 방법은 `infra/`.
+
+마이그레이션이 옛 이미지가 읽는 칸을 지울 때는 세 단계다 - `npm run migrate -- --until 017` →
+배포 → `npm run migrate`(018 이후). 코드만 되돌릴 때는 덤프를 복원하지 않고
+`infra/rollback-redesign.sql`을 먼저 돌린다. 이유는 `CLAUDE.md`의 '배포는 세 단계다'.
 
 ## 문서
 

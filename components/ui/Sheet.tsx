@@ -19,7 +19,7 @@ let openSheets = 0;
  * 네비를 z-index로 덮지 않고 내리는 이유: 네비는 스크림에 막혀 어차피 안 눌리고,
  * iOS는 합성 레이어로 올라간 요소를 z-index와 상관없이 위에 그린 적이 있다.
  */
-export function useSheetOpen(open: boolean) {
+function useSheetOpen(open: boolean) {
   useEffect(() => {
     if (!open) return;
     openSheets += 1;

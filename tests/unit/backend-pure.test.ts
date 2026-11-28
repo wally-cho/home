@@ -5,6 +5,7 @@ import { likeOf } from '@/lib/entries';
 import { hueFixes, nextHue, type HueRow } from '@/lib/writes';
 import { unwrap } from '@/lib/result';
 import { absolute, expandInWindow, findCalendars } from '@/lib/caldav';
+import { CAL_COLORS } from '@/lib/calendar';
 import type { PlanRow, ScheduleRow } from '@/lib/types';
 
 const acc = (over: Partial<AccrualRow>): AccrualRow => ({
@@ -321,5 +322,66 @@ describe('findCalendars never follows an href to another server', () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('calendar person colors', () => {
+  const lum = (hex: string) => {
+    const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+    const l = c.map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2];
+  };
+  const contrast = (a: string, b: string) => {
+    const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+    return (x + 0.05) / (y + 0.05);
+  };
+
+  it('stand out at dot size on white and on the canvas (3:1 for non-text graphics)', () => {
+    for (const c of CAL_COLORS) {
+      expect(contrast(c, '#ffffff'), c).toBeGreaterThanOrEqual(3);
+      expect(contrast(c, '#f3f4f6'), c).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  /** CIE76 색차(ΔE). 20 넘으면 작은 점에서도 다른 색으로 읽힌다 */
+  const deltaE = (a: string, b: string) => {
+    const lab = (hex: string) => {
+      const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+      const [r, g, bl] = c.map((x) => (x > 0.04045 ? ((x + 0.055) / 1.055) ** 2.4 : x / 12.92));
+      const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+      const X = f((r * 0.4124 + g * 0.3576 + bl * 0.1805) / 0.95047);
+      const Y = f(r * 0.2126 + g * 0.7152 + bl * 0.0722);
+      const Z = f((r * 0.0193 + g * 0.1192 + bl * 0.9505) / 1.08883);
+      return [116 * Y - 16, 500 * (X - Y), 200 * (Y - Z)];
+    };
+    const [p, q] = [lab(a), lab(b)];
+    return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
+  };
+
+  it('are not lime (action) or red (spending)', () => {
+    const hue = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+      const max = Math.max(r, g, b);
+      const d = max - Math.min(r, g, b);
+      const h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+      return (h * 60 + 360) % 360;
+    };
+    for (const c of CAL_COLORS) {
+      const h = hue(c);
+      expect(h > 70 && h < 110, `${c} lime ${h}`).toBe(false); // 연두 #9BE01F는 약 83도
+      expect(h < 15 || h > 345, `${c} red ${h}`).toBe(false); // 빨강 #C8303C는 약 355도
+    }
+  });
+
+  it('are told apart from each other and from the decorative grey better than the old pink was', () => {
+    for (let i = 0; i < CAL_COLORS.length; i++)
+      for (let j = i + 1; j < CAL_COLORS.length; j++)
+        expect(
+          deltaE(CAL_COLORS[i], CAL_COLORS[j]),
+          `${CAL_COLORS[i]} vs ${CAL_COLORS[j]}`,
+        ).toBeGreaterThan(40);
+    // --ink-4(#9AA1AC)는 장식용 회색이다. 옛 분홍 #c98ba0은 여기서 ΔE 27로 회색과 헷갈렸다
+    const oldPink = deltaE('#c98ba0', '#9aa1ac');
+    for (const c of CAL_COLORS) expect(deltaE(c, '#9aa1ac'), c).toBeGreaterThan(oldPink);
   });
 });

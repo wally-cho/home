@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, inject, it } from 'vitest';
 import mysql from 'mysql2/promise';
 import { assertSafeTestDbUrl } from './guard';
+import { CAL_COLORS } from '@/lib/calendar';
 import { describeDb, idOf, itemIdOf, one, q } from './helpers';
 
 /**
@@ -124,6 +125,23 @@ describeDb('constraints from 009-012', () => {
       book_id: 1,
       hidden: 0,
     });
+  });
+
+  it('020 moves the old calendar colors to the new palette by position and keeps custom ones', async () => {
+    await q(
+      `INSERT INTO calendar_source (book_id, owner, provider, account, color, sort_order) VALUES
+         (1, 'a', 'google', 'a', '#5b8def', 0), (1, 'b', 'naver', 'b', '#C98BA0', 10),
+         (1, 'c', 'google', 'c', '#7a9e7e', 20), (1, 'd', 'google', 'd', '#c9a227', 30),
+         (1, 'e', 'google', 'e', '#123456', 40)`,
+    );
+    const sql = await readFile(join(DIR, '020_calendar_colors.sql'), 'utf8');
+    await q(sql);
+    await q(sql); // 다시 돌려도 같다
+    expect(
+      (await q<{ color: string }>(`SELECT color FROM calendar_source ORDER BY sort_order`)).map(
+        (r) => r.color,
+      ),
+    ).toEqual([...CAL_COLORS, '#123456']);
   });
 
   it('018 and 019 removed the dead columns', async () => {
@@ -365,7 +383,9 @@ describeDb('scripts/migrate.mjs --until (deploy order)', () => {
     expect(await hasColumn('category', 'hue')).toBe(true);
 
     await migrate();
-    expect((await applied()).slice(-2)).toEqual(['018_drop_item_method', '019_drop_override_memo']);
+    expect(await applied()).toEqual(
+      expect.arrayContaining(['018_drop_item_method', '019_drop_override_memo']),
+    );
     expect(await hasColumn('plan_item', 'method_id')).toBe(false);
   });
 

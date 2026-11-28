@@ -70,7 +70,7 @@ describeDb('getPlan with the seed', () => {
   });
 
   it('keeps a zero-won placeholder item', async () => {
-    expect(findItem(await getPlan('2026-08'), '헤니').amount).toBe(0);
+    expect(findGroup(await getPlan('2026-08'), '용돈').items.map((i) => i.amount)).toEqual([400_000, 0]);
   });
 
   it('leaves out an item before its start month', async () => {
@@ -101,11 +101,11 @@ describeDb('getPlan with the seed', () => {
     const loan = await idOf('loan', '아낌e보금자리론');
     await q(
       `INSERT INTO loan_schedule (loan_id, seq, ym, due_date, total, principal, interest, balance)
-       VALUES (?, 36, '2026-08', '2026-08-08', 366891, 200000, 166891, 90000000),
+       VALUES (?, 36, '2026-08', '2026-08-08', 351234, 200000, 151234, 90000000),
               (?, 37, '2026-09', '2026-09-08', 367325, 200500, 166825, 89799500)`,
       [loan, loan],
     );
-    expect(findItem(await getPlan('2026-08'), '아낌e보금자리론').loanSuggestion).toBe(366_891);
+    expect(findItem(await getPlan('2026-08'), '아낌e보금자리론').loanSuggestion).toBe(351_234);
     expect(findItem(await getPlan('2026-09'), '아낌e보금자리론').loanSuggestion).toBe(367_325);
     expect(findItem(await getPlan('2026-09'), '내집마련디딤돌').loanSuggestion).toBeNull();
   });

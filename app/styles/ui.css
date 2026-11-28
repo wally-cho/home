@@ -856,7 +856,7 @@ body.sheet-open .ui-toast-region {
   background: var(--surface-press);
   transition: background var(--dur-fade);
 }
-/* 누르는 자리는 44px 이상 */
+/* 모양은 51 x 31, 누르는 자리는 59 x 45 - 44px 이상 */
 .ui-switch::before {
   content: '';
   position: absolute;
@@ -979,9 +979,10 @@ body.sheet-open .ui-toast-region {
   flex-wrap: wrap;
   gap: 6px;
 }
+/* 누르는 칩은 보이는 높이부터 44px다. 36px 칩에 투명 여백을 두면 손가락이 닿는 곳과 보이는 곳이 달랐다 */
 .ui-chipbtn {
   position: relative;
-  height: 36px;
+  height: var(--tap);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -991,11 +992,6 @@ body.sheet-open .ui-toast-region {
   font-size: 14px;
   font-weight: 600;
   color: var(--ink-2);
-}
-.ui-chipbtn::before {
-  content: '';
-  position: absolute;
-  inset: -4px 0;
 }
 .ui-chipbtn i {
   width: 8px;

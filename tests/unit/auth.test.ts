@@ -113,7 +113,7 @@ describe('signIn callback', () => {
     const { callbacks } = await load('111');
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     await expect(
-      callbacks.signIn({ profile: { id: 111, properties: { nickname: '규민' } } }),
+      callbacks.signIn({ profile: { id: 111, properties: { nickname: '가람' } } }),
     ).resolves.toBe(true);
     expect(log.mock.calls[0][0]).toContain('111');
   });
@@ -150,9 +150,9 @@ describe('jwt and session callbacks', () => {
     const token = await callbacks.jwt({
       token: {},
       account: { providerAccountId: '111' },
-      profile: { id: 111, properties: { nickname: '규민' } },
+      profile: { id: 111, properties: { nickname: '가람' } },
     });
-    expect(token).toMatchObject({ kakaoId: '111', name: '규민' });
+    expect(token).toMatchObject({ kakaoId: '111', name: '가람' });
   });
 
   it('uses a placeholder name when the profile has no nickname', async () => {
@@ -167,17 +167,17 @@ describe('jwt and session callbacks', () => {
 
   it('leaves the token alone on later requests', async () => {
     const { callbacks } = await load('111');
-    const token = { kakaoId: '111', name: '규민' };
-    await expect(callbacks.jwt({ token })).resolves.toEqual({ kakaoId: '111', name: '규민' });
+    const token = { kakaoId: '111', name: '가람' };
+    await expect(callbacks.jwt({ token })).resolves.toEqual({ kakaoId: '111', name: '가람' });
   });
 
   it('copies the kakao id and name into the session', async () => {
     const { callbacks } = await load('111');
     const s = await callbacks.session({
       session: { user: { email: null } },
-      token: { kakaoId: '111', name: '규민' },
+      token: { kakaoId: '111', name: '가람' },
     });
-    expect(s.user).toEqual({ email: null, kakaoId: '111', name: '규민' });
+    expect(s.user).toEqual({ email: null, kakaoId: '111', name: '가람' });
   });
 
   it('puts an empty kakao id into the session when the token has none', async () => {

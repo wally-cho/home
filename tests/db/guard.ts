@@ -65,3 +65,37 @@ export function assertSafeTestDbUrl(raw: string): SafeTestDb {
 export function seedSchemaOf(database: string): string {
   return `${database}_seed`;
 }
+
+export interface ServerIdentity {
+  basedir: string | null;
+  hostname: string | null;
+  versionComment: string | null;
+}
+
+/** 붙은 서버에 묻는 문장. 결과를 assertNotProductionServer에 넘긴다 */
+export const SERVER_IDENTITY_SQL =
+  'SELECT @@basedir AS basedir, @@hostname AS hostname, @@version_comment AS versionComment';
+
+/**
+ * 붙은 서버가 RDS로 보이면 멈춘다.
+ *
+ * URL 가드는 주소만 본다. 누군가 운영 터널을 13306이 아닌 포트에 열면 주소로는 알 수 없다.
+ * 그래서 접속한 뒤 서버 자신에게 묻는다 - RDS는 basedir이 `/rdsdbbin`으로 시작하고
+ * hostname이나 version_comment에 rds·amazon이 붙는다. 대답이 비어 있어도 안전하다고
+ * 짐작하지 않는다.
+ */
+export function assertNotProductionServer(s: ServerIdentity): void {
+  if (s.basedir === null && s.hostname === null && s.versionComment === null) {
+    throw new Error('테스트 DB 서버가 자기 정보를 알려주지 않아 멈춥니다');
+  }
+  const rdsWord = /(^|[^a-z0-9])(rds|amazon)([^a-z0-9]|$)/i;
+  if (
+    (s.basedir ?? '').startsWith('/rdsdbbin') ||
+    rdsWord.test(s.hostname ?? '') ||
+    rdsWord.test(s.versionComment ?? '')
+  ) {
+    throw new Error(
+      `테스트 DB가 RDS(운영)로 보여 멈춥니다: basedir=${s.basedir} hostname=${s.hostname} version_comment=${s.versionComment}`,
+    );
+  }
+}

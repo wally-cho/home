@@ -86,7 +86,7 @@ export function TopBar({
 }
 
 /** 스크롤하면 바 아래에 선을 붙인다. 맨 위에서는 캔버스와 한 면이다 */
-export function useScrolled(): [React.RefObject<HTMLDivElement | null>, boolean] {
+function useScrolled(): [React.RefObject<HTMLDivElement | null>, boolean] {
   const ref = useRef<HTMLDivElement>(null);
   const [on, setOn] = useState(false);
   useEffect(() => {

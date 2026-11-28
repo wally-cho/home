@@ -1,5 +1,5 @@
 /** 기타(is_fallback)의 색. 회색이라 "분류 안 됨"으로 읽힌다 */
-export const FALLBACK_HUE = 6;
+const FALLBACK_HUE = 6;
 
 /**
  * 카테고리 색은 DB에 저장된 번호(`category.hue`, 0~7)다. 정렬 순서로 고르면 순서가 바뀔 때마다

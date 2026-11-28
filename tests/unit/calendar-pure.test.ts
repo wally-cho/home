@@ -17,7 +17,7 @@ function evt(over: Partial<EventRow>): EventRow {
   return {
     id: 1,
     source_id: 1,
-    owner: '규민',
+    owner: '가람',
     color: CAL_COLORS[0],
     title: 't',
     starts_on: '2026-09-01',
@@ -32,7 +32,7 @@ function evt(over: Partial<EventRow>): EventRow {
 function src(over: Partial<SourceRow>): SourceRow {
   return {
     id: 1,
-    owner: '규민',
+    owner: '가람',
     provider: 'google',
     account: 'a@example.com',
     color: CAL_COLORS[0],

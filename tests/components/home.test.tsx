@@ -55,6 +55,7 @@ const props = (over: Partial<HomeData> = {}): HomeData => ({
   budget: 600_000,
   spent: 416_000,
   lastMonthSame: 0,
+  dayTotals: {},
   recent: [row(3, '28', 9800, '점심 국밥'), row(2, '27', 28900), row(1, '25', 3500)],
   upcoming: [
     { ymd: '2026-11-29', name: '스트리밍', method: null, amount: 14_000, itemId: 9 },
@@ -180,14 +181,21 @@ describe('HomeScreen lists', () => {
 
   it('says so when this month has no entries', () => {
     render(<HomeScreen {...props({ recent: [] })} />);
-    expect(screen.getByText('오늘·어제 기록이 없습니다')).toBeInTheDocument();
+    expect(screen.getByText('기록이 없습니다')).toBeInTheDocument();
   });
 
-  it('shows at most five rows but totals the whole day', () => {
-    const many = [1, 2, 3, 4, 5, 6].map((i) => row(i, '28', 1000));
-    render(<HomeScreen {...props({ recent: many })} />);
+  it('totals the whole day in the header even when the five rows cut it off', () => {
+    const five = [1, 2, 3, 4, 5].map((i) => row(i, '28', 1000));
+    render(
+      <HomeScreen {...props({ recent: five, dayTotals: { '2026-11-28': { sum: 6000, n: 6 } } })} />,
+    );
     expect(document.querySelectorAll('.home-day .ui-row')).toHaveLength(5);
     expect(document.querySelector('.home-dayhead')).toHaveTextContent('−6,000');
+  });
+
+  it('shows the day total from the rows when no totals are given', () => {
+    render(<HomeScreen {...props({ recent: [row(1, '28', 1000), row(2, '28', 2000)] })} />);
+    expect(document.querySelector('.home-dayhead')).toHaveTextContent('−3,000');
   });
 
   it('lists upcoming payments across the month end with M/D for next month', () => {

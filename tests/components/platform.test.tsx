@@ -141,7 +141,7 @@ const renderSettings = (
 ) =>
   render(
     <PlatformShell>
-      <ServiceSettings areas={areas} userName="규민" version="v817ef01" />
+      <ServiceSettings areas={areas} userName="가람" version="v817ef01" />
     </PlatformShell>,
   );
 
@@ -154,7 +154,7 @@ describe('ServiceSettings', () => {
     expect(screen.getByRole('button', { name: '가계부 위로' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '일정 아래로' })).toBeDisabled();
     expect(screen.getByText('2개 보임')).toBeInTheDocument();
-    expect(screen.getByText('카카오 · 규민')).toBeInTheDocument();
+    expect(screen.getByText('카카오 · 가람')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '로그아웃' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: '개인정보처리방침' })).toHaveAttribute(
       'href',
@@ -204,6 +204,71 @@ describe('ServiceSettings', () => {
       (e) => e.textContent,
     );
     expect(names).toEqual(['가계부', '일정']);
+  });
+
+  it('applies rapid taps on top of each other and saves them in order, latest wins', async () => {
+    const calls: [string[], string[]][] = [];
+    let release!: () => void;
+    m.saveAreaPref.mockImplementation(async (order: string[], hidden: string[]) => {
+      calls.push([order, hidden]);
+      // 첫 저장이 늦게 끝난다
+      if (calls.length === 1) await new Promise<void>((r) => (release = r));
+      return { ok: true, data: undefined };
+    });
+    renderSettings([
+      { slug: 'wallet', hidden: false },
+      { slug: 'schedule', hidden: false },
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: '일정 위로' }));
+    // 첫 저장이 서버에 가 있는 동안 두 번 더 - 같은 렌더 사이에, 앞 탭의 결과 위에 쌓여야 한다
+    await waitFor(() => expect(calls).toHaveLength(1));
+    act(() => {
+      screen.getByRole('button', { name: '일정 아래로' }).click();
+      screen.getByRole('switch', { name: '가계부' }).click();
+    });
+    const names = () =>
+      [...document.querySelectorAll('.svc-row .ui-switch-row > span')].map((e) => e.textContent);
+    expect(names()).toEqual(['가계부', '일정']);
+    expect(screen.getByRole('switch', { name: '가계부' })).toHaveAttribute('aria-checked', 'false');
+    await act(async () => release());
+    await waitFor(() => expect(calls).toHaveLength(2));
+    // 첫 저장이 끝난 뒤 줄 서 있던 것 중 가장 새 것 하나만 보낸다(가운데 상태는 건너뛴다)
+    expect(calls).toEqual([
+      [['schedule', 'wallet'], []],
+      [['wallet', 'schedule'], ['wallet']],
+    ]);
+  });
+
+  it('sends only the newest state for taps that pile up before saving starts', async () => {
+    renderSettings();
+    act(() => {
+      screen.getByRole('button', { name: '일정 위로' }).click();
+      screen.getByRole('switch', { name: '가계부' }).click();
+    });
+    await waitFor(() => expect(m.saveAreaPref).toHaveBeenCalledTimes(1));
+    expect(m.saveAreaPref).toHaveBeenCalledWith(['schedule', 'wallet'], ['wallet']);
+  });
+
+  it('rolls back to the last confirmed state, not the previous tap', async () => {
+    m.saveAreaPref
+      .mockResolvedValueOnce({ ok: true, data: undefined })
+      .mockResolvedValueOnce({ ok: false, error: '저장하지 못했습니다' });
+    renderSettings();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: '일정 위로' }));
+    });
+    await waitFor(() => expect(m.saveAreaPref).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('switch', { name: '가계부' }));
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('저장하지 못했습니다'),
+    );
+    const names = [...document.querySelectorAll('.svc-row .ui-switch-row > span')].map(
+      (e) => e.textContent,
+    );
+    expect(names).toEqual(['일정', '가계부']);
+    expect(screen.getByRole('switch', { name: '가계부' })).toHaveAttribute('aria-checked', 'true');
   });
 
   it('uses a generic message for an empty error, and omits name and version', async () => {

@@ -3,7 +3,14 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import mysql from 'mysql2/promise';
 import type { TestProject } from 'vitest/node';
-import { assertSafeTestDbUrl, resolveTestDbUrl, seedSchemaOf } from './guard';
+import {
+  SERVER_IDENTITY_SQL,
+  assertNotProductionServer,
+  assertSafeTestDbUrl,
+  resolveTestDbUrl,
+  seedSchemaOf,
+  type ServerIdentity,
+} from './guard';
 
 /**
  * db 프로젝트의 전역 준비. 테스트 파일들보다 먼저 한 번 돈다.
@@ -52,6 +59,15 @@ export default async function setup(project: TestProject) {
     );
     project.provide('testDbUrl', null);
     return;
+  }
+
+  // 주소가 안전해 보여도 붙은 서버가 RDS면 아무것도 지우기 전에 멈춘다
+  try {
+    const [who] = await conn.query<(mysql.RowDataPacket & ServerIdentity)[]>(SERVER_IDENTITY_SQL);
+    assertNotProductionServer(who[0]);
+  } catch (err) {
+    await conn.end();
+    throw err;
   }
 
   // 실행마다 따로 DB를 만든다. 여러 사람(에이전트)이 같은 컨테이너에 동시에 돌리면

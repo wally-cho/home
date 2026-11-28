@@ -10,7 +10,7 @@ export const SWIPE_PX = 50;
 /** 손가락을 따라오는 최대 거리. 밀 수 있다는 것만 보이면 된다 */
 const FOLLOW_PX = 24;
 
-export interface DayCellProps {
+interface DayCellProps {
   day: number;
   label: string;
   today?: boolean;
@@ -23,7 +23,7 @@ export interface DayCellProps {
 }
 
 /** 달력 칸 하나. 상태는 클래스로만 바뀐다 - 오늘(연두 바탕), 선택(안쪽 테두리), 미래(흐린 날짜) */
-export function DayCell({
+function DayCell({
   day,
   label,
   today,

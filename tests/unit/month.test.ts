@@ -1,13 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   MONTH_COOKIE,
-  dayOf,
   daysInMonth,
   dowOf,
   firstDow,
   isYm,
   monthRange,
-  monthsBetween,
   parseYm,
   payDayOf,
   pickYm,
@@ -134,20 +132,6 @@ describe('shiftYm', () => {
   });
 });
 
-describe('monthsBetween', () => {
-  it('counts both ends', () => {
-    expect(monthsBetween('2026-06', '2026-08')).toBe(3);
-  });
-
-  it('is 1 for the same month', () => {
-    expect(monthsBetween('2026-08', '2026-08')).toBe(1);
-  });
-
-  it('crosses a year boundary', () => {
-    expect(monthsBetween('2025-11', '2026-02')).toBe(4);
-  });
-});
-
 describe('payDayOf', () => {
   it('maps 32 to the last day of a common February', () => {
     expect(payDayOf('2026-02', 32)).toBe(28);
@@ -167,12 +151,6 @@ describe('payDayOf', () => {
 
   it('keeps an ordinary day as is', () => {
     expect(payDayOf('2026-08', 15)).toBe(15);
-  });
-});
-
-describe('dayOf', () => {
-  it('extracts the day of month from a DATE string', () => {
-    expect(dayOf('2026-08-07')).toBe(7);
   });
 });
 

@@ -63,6 +63,8 @@ export default defineConfig({
     ],
     coverage: {
       provider: 'v8',
+      // 테스트가 일부 실패해도 숫자는 보여준다. 어디가 비었는지 알아야 고칠 수 있다
+      reportOnFailure: true,
       reporter: ['text', 'text-summary', 'html', 'json-summary'],
       include: [
         'lib/**/*.{ts,tsx}',

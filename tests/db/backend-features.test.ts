@@ -170,7 +170,7 @@ describeDb('every write revalidates the hub', () => {
       `INSERT INTO calendar_source (book_id, owner, provider, account, credential, color, sort_order)
        VALUES (1, '나', 'google', 'a@b', 'tok', '#5b8def', 0)`,
     );
-    await A.renameCalendar(s, '규민');
+    await A.renameCalendar(s, '가람');
     expect(revalidated()).toEqual(expect.arrayContaining(['/', '/schedule', '/schedule/settings']));
   });
 });
@@ -475,8 +475,6 @@ describeDb('getEntryContext', () => {
     expect(ctx.defaultMethodId).toBe(await idOf('method', '수협'));
     expect(ctx.categories.every((c) => !c.hidden_at)).toBe(true);
     expect(ctx.methods.length).toBeGreaterThan(0);
-    expect(ctx.budget).toBe(800_000);
-    expect(ctx.spent).toBe(300_000);
     expect(ctx.budgetLeft).toBe(500_000);
     expect(ctx.memos[await idOf('category', '장보기')]).toEqual(['장보기']);
     expect(ctx.order[0]).toBe(await idOf('category', '장보기'));
@@ -585,7 +583,7 @@ describeDb('scheduleSummary', () => {
   async function source(over = '') {
     return insertId(
       `INSERT INTO calendar_source (book_id, owner, provider, account, credential, color, sort_order, synced_at, synced_year)
-       VALUES (1, '규민', 'google', 'a', ${over || "'tok'"}, '#5b8def', 0, UTC_TIMESTAMP(), '2026')`,
+       VALUES (1, '가람', 'google', 'a', ${over || "'tok'"}, '#5b8def', 0, UTC_TIMESTAMP(), '2026')`,
     );
   }
   async function event(
@@ -644,7 +642,7 @@ describeDb('scheduleSummary', () => {
        VALUES (1, '나래', 'naver', 'n', NULL, '#c98ba0', 10, NULL)`,
     );
     await q(
-      `UPDATE calendar_source SET synced_at = UTC_TIMESTAMP() - INTERVAL 3 HOUR WHERE owner = '규민'`,
+      `UPDATE calendar_source SET synced_at = UTC_TIMESTAMP() - INTERVAL 3 HOUR WHERE owner = '가람'`,
     );
     const r = await scheduleSummary();
     expect(r.headline).toBe('오늘 일정 없음');

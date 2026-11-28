@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { CAL_COLORS } from '@/lib/calendar';
 import { describeDb, insert, one, q } from './helpers';
 
 const m = vi.hoisted(() => ({
   currentUser: vi.fn(async (): Promise<string | null> => '111'),
   // 13자. owner는 12자로 자른다
-  auth: vi.fn(async () => ({ user: { name: '조규민아주긴닉네임입니다요', kakaoId: '111' } })),
+  auth: vi.fn(async () => ({ user: { name: '가람가람아주긴닉네임입니다', kakaoId: '111' } })),
 }));
 vi.mock('@/auth', () => ({ currentUser: m.currentUser, auth: m.auth }));
 
@@ -96,11 +97,11 @@ describeDb('GET /api/calendar/google/callback', () => {
         'SELECT owner, provider, account, credential, color, sort_order FROM calendar_source',
       ),
     ).toEqual({
-      owner: '조규민아주긴닉네임입니다',
+      owner: '가람가람아주긴닉네임입니',
       provider: 'google',
       account: 'me@gmail.com',
       credential: 'r-new',
-      color: '#5b8def',
+      color: '#2a5ba0',
       sort_order: 0,
     });
   });
@@ -108,7 +109,7 @@ describeDb('GET /api/calendar/google/callback', () => {
   it('reconnects the same account in place and keeps the name set in settings', async () => {
     const id = await insert(
       `INSERT INTO calendar_source (owner, provider, account, credential, color, archived_at, sync_error, synced_at)
-       VALUES ('규민', 'google', 'me@gmail.com', NULL, '#7a9e7e', NOW(), 'old', NOW())`,
+       VALUES ('가람', 'google', 'me@gmail.com', NULL, '#7a9e7e', NOW(), 'old', NOW())`,
     );
     google();
     await call('?code=abc');
@@ -119,7 +120,7 @@ describeDb('GET /api/calendar/google/callback', () => {
     ).toEqual([
       {
         id,
-        owner: '규민',
+        owner: '가람',
         credential: 'r-new',
         color: '#7a9e7e',
         archived_at: null,
@@ -131,7 +132,7 @@ describeDb('GET /api/calendar/google/callback', () => {
 
   it('falls back to matching by name when the account cannot be read', async () => {
     const id = await insert(
-      `INSERT INTO calendar_source (owner, provider, account, credential, color) VALUES ('조규민아주긴닉네임입니다', 'google', NULL, NULL, '#5b8def')`,
+      `INSERT INTO calendar_source (owner, provider, account, credential, color) VALUES ('가람가람아주긴닉네임입니', 'google', NULL, NULL, '#5b8def')`,
     );
     google({ account: null });
     await call('?code=abc');
@@ -148,7 +149,7 @@ describeDb('GET /api/calendar/google/callback', () => {
     await call('?code=abc');
     expect(
       await one(`SELECT color, sort_order FROM calendar_source WHERE provider = 'google'`),
-    ).toEqual({ color: '#c98ba0', sort_order: 10 });
+    ).toEqual({ color: CAL_COLORS[1], sort_order: 10 });
   });
 
   it('saves nothing and reports cal=fail when Google gives no refresh token', async () => {

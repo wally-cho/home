@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { budgetState, eok, man, man1, manToWon, signedMan, won } from '@/lib/money';
+import { budgetState, eok, man, man1, manToWon, won } from '@/lib/money';
 
 describe('man (원 -> 만원 표시)', () => {
   it('shows two decimals when the amount has them', () => {
@@ -76,20 +76,6 @@ describe('won (원 콤마 표기)', () => {
   });
 });
 
-describe('signedMan', () => {
-  it('prefixes a negative amount with U+2212 instead of a hyphen', () => {
-    expect(signedMan(-144_200)).toBe('−14.42');
-  });
-
-  it('shows a positive amount without a sign', () => {
-    expect(signedMan(5_000_000)).toBe('500');
-  });
-
-  it('shows zero without a sign', () => {
-    expect(signedMan(0)).toBe('0');
-  });
-});
-
 describe('budgetState (one wording for the budget everywhere)', () => {
   it('says how much is left', () => {
     expect(budgetState(184_000)).toEqual({
@@ -117,7 +103,7 @@ describe('budgetState (one wording for the budget everywhere)', () => {
 
 describe('man1 / eok', () => {
   it('rounds summary numbers to one man decimal', () => {
-    expect(man1(1_291_861)).toBe('129.2');
+    expect(man1(1_284_321)).toBe('128.4');
     expect(man1(5_000_000)).toBe('500');
     expect(man1(-492_000)).toBe('-49.2');
     expect(man1(-300)).toBe('0');
