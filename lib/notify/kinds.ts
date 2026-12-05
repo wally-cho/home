@@ -66,6 +66,16 @@ export const NOTIFY_KINDS: NotifyKind[] = [
     ttl: 24 * 60 * 60,
     url: '/wallet/log',
   },
+  {
+    // 상대 캘린더에 새 일정이 생겨 동기화됐을 때(lib/calendar.ts의 enqueueScheduleNotices). 한 번에 하나
+    key: 'schedule.new',
+    area: 'schedule',
+    label: '새 일정',
+    type: 'event',
+    defaultOn: false,
+    ttl: 24 * 60 * 60,
+    url: '/schedule',
+  },
 ];
 
 export function kindByKey(key: string): NotifyKind | undefined {

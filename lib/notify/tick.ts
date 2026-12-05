@@ -1,6 +1,7 @@
 import 'server-only';
 import { db, type Db } from '../db';
 import { allowedIds } from '../members';
+import { syncCalendarsOnTick } from '../calendar';
 import { NOTIFY_KINDS } from './kinds';
 import { BUILDERS } from './builders';
 import { dailyKey, dueSlot, kstOf } from './due';
@@ -11,6 +12,7 @@ import { deviceCount, vapid } from './push';
 /**
  * 앱 안의 1분 틱. **"배치를 만들지 않는다"의 하나뿐인 예외다** - 정해진 시각의 알림은 누군가 그 시각에
  * 깨워야 하고, 일(구독·키·DB)은 어차피 컨테이너 안에 있다. 크론·스케줄러 서비스를 늘리지 않는다.
+ * 일은 둘이다 - 정해진 시각의 알림, 그리고 매시 정각의 일정 동기화(`syncCalendarsOnTick`, 2026-12-05).
  *
  * 시작은 `instrumentation.ts`가 한다 - nodejs 런타임이고, 빌드 단계가 아니고, `NOTIFY_TICK === 'on'`
  * (배포 스크립트에만 있다 - 로컬 dev는 운영 DB를 보므로 로컬 틱이 운영 사용자에게 보내면 안 된다).
@@ -26,6 +28,12 @@ let lastPruneYmd: string | null = null;
 
 /** 틱 한 번. 테스트가 시계를 넣어 부른다. 보낸 알림 수를 돌려준다 */
 export async function runTick(now: Date = new Date(), d: Db = db): Promise<number> {
+  // 일정 동기화는 알림 키와 상관없이 돈다. 넣은 새 일정 알림은 아래 dispatchPending이 이 틱에서 보낸다
+  try {
+    await syncCalendarsOnTick(now);
+  } catch (err) {
+    console.error('[notify] 일정 동기화 실패', err);
+  }
   if (!vapid()) return 0;
   let sent = 0;
   await closeStale(d);

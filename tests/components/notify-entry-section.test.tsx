@@ -80,3 +80,22 @@ describe('wallet entry notice in the settings', () => {
     );
   });
 });
+
+describe('schedule new-event notice in the settings', () => {
+  it('draws 일정 · 새 일정 as a toggle only, in table order after 가계부, and saves schedule.new', async () => {
+    const { container } = view();
+    await screen.findByText('이 기기 · 받는 중');
+    const sw = screen.getByRole('switch', { name: '일정 새 일정' });
+    expect(sw).not.toBeChecked();
+    const row = sw.closest('.ntf-kind') as HTMLElement;
+    expect(row.querySelector('.ntf-more')).toBeNull();
+    const heads = [...container.querySelectorAll('.ntf-area-head')].map((h) => h.textContent);
+    expect(heads.indexOf('일정')).toBeGreaterThan(heads.indexOf('가계부'));
+
+    fireEvent.click(sw);
+    await waitFor(() =>
+      expect(m.saveNotifyPref).toHaveBeenCalledWith('schedule.new', expect.objectContaining({ enabled: true })),
+    );
+    expect(await screen.findByText('일정 알림을 켰습니다')).toBeInTheDocument();
+  });
+});

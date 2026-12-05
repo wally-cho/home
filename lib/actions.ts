@@ -462,7 +462,7 @@ export async function renameCalendar(id: number, owner: string) {
  * 그때는 무엇을 잘못 넣었는지 기억나지 않는다.
  */
 export async function connectNaver(id: string, password: string, owner: string) {
-  await requireUser();
+  const who = await requireUser();
   return run(async () => {
     const account = parseText(id, 190, '아이디');
     const pw = parseText(password, 100, '앱 비밀번호');
@@ -481,7 +481,7 @@ export async function connectNaver(id: string, password: string, owner: string) 
 
     const credential = JSON.stringify({ id: account, password: pw });
     await transaction((tx) =>
-      upsertSource(tx, { provider: 'naver', account, owner: name, credential }),
+      upsertSource(tx, { provider: 'naver', account, owner: name, credential, by: who }),
     );
 
     refreshArea(SCHEDULE);
