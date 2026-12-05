@@ -6,6 +6,24 @@
 .sch {
   padding-bottom: calc(env(safe-area-inset-bottom) + 24px);
 }
+/* 맨 위 한 줄 - 왼쪽은 "누구 것"(사람 칩), 오른쪽 끝은 "무엇을 뺄지"(생일 칩).
+   떨어뜨려 놓아야 다른 종류로 읽힌다. 넘치면 생일 칩만 둘째 줄 오른쪽 끝으로 내려간다 */
+.sch-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.sch-bday {
+  margin-left: auto;
+  white-space: nowrap;
+}
+/* 뺀 건수. 눌린(진한) 칩 위에서만 나온다 */
+.sch-bday .num {
+  color: rgba(255, 255, 255, 0.72);
+  font-weight: 700;
+}
+
 .sch-cal {
   padding: 4px 8px 8px;
 }

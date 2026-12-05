@@ -76,7 +76,13 @@ vi.mock('@/lib/categories', () => ({
 }));
 vi.mock('@/lib/month', async (orig) => {
   const real = await orig<typeof import('@/lib/month')>();
-  return { ...real, today: () => ({ y: 2026, m: 11, d: 28, ymd: '2026-11-28', ym: '2026-11' }) };
+  return {
+    ...real,
+    today: () => ({ y: 2026, m: 11, d: 28, ymd: '2026-11-28', ym: '2026-11' }),
+    // pickYm은 같은 모듈 안의 진짜 today()를 부르므로 위의 목이 닿지 않는다. 고정한 오늘로 떨어지게 한다
+    pickYm: (param: string | undefined, cookie: string | undefined) =>
+      real.pickYm(param, real.isYm(cookie) ? cookie : '2026-11'),
+  };
 });
 
 import WalletLayout from '@/app/wallet/layout';

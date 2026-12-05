@@ -4,6 +4,8 @@ import type { ReactElement } from 'react';
 const m = vi.hoisted(() => ({
   user: 'u1' as string | null,
   cookie: undefined as string | undefined,
+  /** 이름으로 고른 쿠키. 없으면 `cookie`를 어느 이름에나 준다 */
+  jar: {} as Record<string, string>,
   getSources: vi.fn(),
   getEvents: vi.fn(),
   needsSync: vi.fn(),
@@ -15,7 +17,12 @@ const m = vi.hoisted(() => ({
 
 vi.mock('@/auth', () => ({ currentUser: async () => m.user }));
 vi.mock('next/headers', () => ({
-  cookies: async () => ({ get: () => (m.cookie ? { value: m.cookie } : undefined) }),
+  cookies: async () => ({
+    get: (name: string) => {
+      const value = m.jar[name] ?? m.cookie;
+      return value ? { value } : undefined;
+    },
+  }),
 }));
 vi.mock('next/navigation', () => ({
   redirect: (to: string) => {
@@ -61,6 +68,7 @@ const ev = {
 beforeEach(() => {
   m.user = 'u1';
   m.cookie = undefined;
+  m.jar = {};
   for (const f of [m.getSources, m.getEvents, m.needsSync, m.syncAll]) f.mockReset();
   m.getSources.mockResolvedValue([{ id: 1 }]);
   m.getEvents.mockResolvedValue([ev]);
@@ -111,6 +119,37 @@ describe('/schedule', () => {
     expect(done.type).toBe(ScheduleScreen);
     expect(done.props.sources).toEqual([{ id: 1, fresh: true }]);
     expect(done.props.syncing).toBeUndefined();
+  });
+});
+
+describe('/schedule birthday filter', () => {
+  it('passes the device cookie to the screen and the synced screen', async () => {
+    m.jar = { sbh: '1' };
+    m.needsSync.mockReturnValue(false);
+    let el = (await SchedulePage({ searchParams: sp() })) as ReactElement<{
+      hideBirthdays: boolean;
+    }>;
+    expect(el.props.hideBirthdays).toBe(true);
+
+    m.needsSync.mockReturnValue(true);
+    const wrap = (await SchedulePage({ searchParams: sp() })) as ReactElement<{
+      fallback: ReactElement<{ hideBirthdays: boolean }>;
+      children: ReactElement<Record<string, unknown>>;
+    }>;
+    expect(wrap.props.fallback.props.hideBirthdays).toBe(true);
+    const child = wrap.props.children;
+    const done = await (
+      child.type as (p: unknown) => Promise<ReactElement<{ hideBirthdays: boolean }>>
+    )(child.props);
+    expect(done.props.hideBirthdays).toBe(true);
+
+    // 켤 때만 `1`이다. 없거나 다른 값이면 다 보여준다
+    for (const jar of [{}, { sbh: '0' }] as Record<string, string>[]) {
+      m.jar = jar;
+      m.needsSync.mockReturnValue(false);
+      el = (await SchedulePage({ searchParams: sp() })) as typeof el;
+      expect(el.props.hideBirthdays).toBe(false);
+    }
   });
 });
 

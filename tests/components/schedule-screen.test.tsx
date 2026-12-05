@@ -290,3 +290,160 @@ describe('ScheduleScreen refresh', () => {
     expect(document.cookie).toContain('wm=2026-12');
   });
 });
+
+describe('ScheduleScreen birthday filter', () => {
+  // 15일은 생일만 있는 날, 30일은 생일과 다른 일정이 섞인 날
+  const garamBd = ev(20, 1, { title: '가람 생일', starts_on: '2026-11-15', ends_on: '2026-11-15' });
+  const naraeBd = ev(21, 2, {
+    title: '나래 생일파티',
+    starts_on: '2026-11-30',
+    ends_on: '2026-11-30',
+  });
+  const withBd = () => byDay([dentist, party, dinner, trip, old, garamBd, naraeBd]);
+  const chip = () => screen.getByRole('button', { name: '생일 빼고' });
+  const cell = (re: RegExp) => screen.getByRole('button', { name: re });
+
+  beforeEach(() => {
+    document.cookie = 'sbh=; max-age=0; path=/';
+  });
+
+  it('draws no chip in a month without birthdays, even when it is on', () => {
+    document.cookie = 'sbh=1; path=/';
+    renderScreen(props({ hideBirthdays: true }));
+    expect(screen.queryByRole('button', { name: '생일 빼고' })).toBeNull();
+    expect(screen.getByRole('group', { name: '사람' })).toBeInTheDocument();
+    expect(days()).toEqual(['28일 (토) · 오늘3건', '29일 (일)1건', '30일 (월)2건']);
+  });
+
+  it('draws nothing above the grid with one source and no birthdays', () => {
+    renderScreen(props({ sources: [src(1, '가람')], byDay: byDay([dentist]) }));
+    expect(document.querySelector('.sch-filters')).toBeNull();
+  });
+
+  it('shows everything with an unpressed chip and no count while off', () => {
+    renderScreen(props({ byDay: withBd() }));
+    expect(chip()).toHaveAttribute('aria-pressed', 'false');
+    expect(chip().querySelector('.num')).toBeNull();
+    expect(chip()).not.toHaveAttribute('aria-describedby');
+    // 사람 묶음 밖에 있다
+    expect(within(screen.getByRole('group', { name: '사람' })).queryByText('생일 빼고')).toBeNull();
+    expect(days()).toEqual(['28일 (토) · 오늘3건', '29일 (일)1건', '30일 (월)3건']);
+    expect(cell(/^11월 15일 일요일/)).toHaveAccessibleName('11월 15일 일요일, 일정 1건');
+    expect(screen.getByText('나래 생일파티')).toBeInTheDocument();
+  });
+
+  it('drops birthdays from dots, cell labels, list and day heads at once', () => {
+    renderScreen(props({ byDay: withBd() }));
+    fireEvent.click(chip());
+    expect(chip()).toHaveAttribute('aria-pressed', 'true');
+    expect(chip()).toHaveTextContent('생일 빼고2');
+    expect(document.cookie).toContain('sbh=1');
+    expect(chip()).toHaveAccessibleDescription('2건 숨김');
+    // 설명은 버튼에만 붙는다. 낭독기가 버튼 다음에 따로 한 번 더 읽지 않게 숨겨 둔다
+    expect(screen.queryByText('2건 숨김', { ignore: '[hidden]' })).toBeNull();
+
+    expect(days()).toEqual(['28일 (토) · 오늘3건', '29일 (일)1건', '30일 (월)2건']);
+    expect(screen.queryByText('나래 생일파티')).toBeNull();
+    const fifteen = cell(/^11월 15일 일요일/);
+    expect(fifteen).toHaveAccessibleName('11월 15일 일요일');
+    expect(fifteen.querySelector('.sch-dots')).toBeNull();
+    expect(cell(/^11월 30일 월요일/).querySelectorAll('.sch-dots i')).toHaveLength(2);
+    // 생일만 있던 날을 고르면 빈 날이다
+    fireEvent.click(fifteen);
+    expect(days()[0]).toBe('15일 (일)');
+    expect(
+      within(document.querySelector('.sch-day') as HTMLElement).getByText('일정 없음'),
+    ).toBeInTheDocument();
+  });
+
+  it('turns back on a second tap and removes the cookie', () => {
+    renderScreen(props({ byDay: withBd() }));
+    fireEvent.click(chip());
+    fireEvent.click(chip());
+    expect(chip()).toHaveAttribute('aria-pressed', 'false');
+    expect(chip().querySelector('.num')).toBeNull();
+    expect(document.cookie).not.toContain('sbh=');
+    expect(screen.getByText('나래 생일파티')).toBeInTheDocument();
+  });
+
+  it('counts only the chosen person and keeps the chip when people change', () => {
+    renderScreen(props({ byDay: withBd() }));
+    const group = screen.getByRole('group', { name: '사람' });
+    fireEvent.click(chip());
+    fireEvent.click(within(group).getByRole('button', { name: '가람' }));
+    expect(chip()).toHaveTextContent('생일 빼고1');
+    fireEvent.click(within(group).getByRole('button', { name: '나래' }));
+    expect(chip()).toHaveTextContent('생일 빼고1');
+    expect(days()).toEqual(['28일 (토) · 오늘2건', '29일 (일)1건', '30일 (월)1건']);
+  });
+
+  it('shows a pressed chip without a count when the chosen person has no birthday', () => {
+    renderScreen(props({ byDay: byDay([dentist, naraeBd]) }));
+    fireEvent.click(
+      within(screen.getByRole('group', { name: '사람' })).getByRole('button', { name: '가람' }),
+    );
+    // 있음은 달 전체로 센다 - 가람만 봐도 칩은 그대로다
+    fireEvent.click(chip());
+    expect(chip()).toHaveAttribute('aria-pressed', 'true');
+    expect(chip().querySelector('.num')).toBeNull();
+    expect(chip()).not.toHaveAttribute('aria-describedby');
+    expect(chip()).not.toHaveAccessibleDescription();
+    expect(screen.queryByText(/건 숨김/)).toBeNull();
+  });
+
+  it('drops a multi-day birthday from every day it spans and counts it once', () => {
+    const trip3 = ev(22, 2, {
+      title: '나래 생일 여행',
+      starts_on: '2026-11-10',
+      ends_on: '2026-11-12',
+      starts_at: null,
+      ends_at: null,
+    });
+    renderScreen(props({ byDay: byDay([dentist, trip3]) }));
+    fireEvent.click(chip());
+    expect(chip()).toHaveTextContent('생일 빼고1');
+    for (const d of ['10일 화요일', '11일 수요일', '12일 목요일']) {
+      expect(cell(new RegExp(`^11월 ${d}`))).toHaveAccessibleName(`11월 ${d}`);
+    }
+  });
+
+  it('shows the chip alone, at the right, with a single source', () => {
+    renderScreen(props({ sources: [src(1, '가람')], byDay: byDay([dentist, garamBd]) }));
+    expect(screen.queryByRole('group', { name: '사람' })).toBeNull();
+    expect(chip().closest('.sch-filters')).not.toBeNull();
+    expect(chip()).toHaveClass('ui-chipbtn', 'sch-bday');
+  });
+
+  it('draws the first render already filtered from the server value', async () => {
+    // 서버가 그린 HTML(하이드레이션 전)은 prop을 쓴다. 쿠키가 없어도 서버가 읽은 값이다
+    const { renderToString } = await import('react-dom/server');
+    const html = renderToString(
+      <ToastProvider>
+        <ScheduleScreen {...props({ byDay: withBd(), hideBirthdays: true })} />
+      </ToastProvider>,
+    );
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).not.toContain('나래 생일파티');
+    // 브라우저에서는 같은 쿠키가 있으므로 첫 렌더부터 뺀 모양이다
+    document.cookie = 'sbh=1; path=/';
+    renderScreen(props({ byDay: withBd(), hideBirthdays: true }));
+    expect(chip()).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('나래 생일파티')).toBeNull();
+  });
+
+  it('keeps the choice across months and a remount with a stale server value', () => {
+    const { rerender, unmount } = renderScreen(props({ byDay: withBd() }));
+    fireEvent.click(chip());
+    rerender(
+      <ToastProvider>
+        <ScheduleScreen {...props({ ym: '2026-12', byDay: withBd() })} />
+      </ToastProvider>,
+    );
+    expect(chip()).toHaveAttribute('aria-pressed', 'true');
+    // 동기화가 끝나 Suspense가 갈아끼운 화면은 요청 시작 때의 값(false)을 받는다. 쿠키가 이긴다
+    unmount();
+    renderScreen(props({ byDay: withBd(), hideBirthdays: false }));
+    expect(chip()).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('나래 생일파티')).toBeNull();
+  });
+});
