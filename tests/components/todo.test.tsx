@@ -50,7 +50,7 @@ import { TodoDoneScreen } from '@/components/todo/TodoDoneScreen';
 import { PersonDot } from '@/components/todo/TodoRow';
 import { ToastProvider } from '@/components/ui/Toast';
 import { QuickProvider, useQuick } from '@/components/shell/quick';
-import type { TodoGroups, TodoRow } from '@/lib/todo';
+import type { TodoRow } from '@/lib/todo';
 
 const members = [
   { kakao_id: 'me', name: '가람', hue: 0 },
@@ -63,19 +63,16 @@ const todo = (over: Partial<TodoRow> = {}): TodoRow => ({
   title: '분리수거',
   memo: null,
   assignee: null,
-  due_on: null,
-  repeat_rule: null,
   done_at: null,
   done_by: null,
   created_by: 'me',
-  next_id: null,
   ...over,
 });
 
 const ok = (data: unknown = undefined) => ({ ok: true, data });
 /** reopenTodo의 답. 되돌리기가 이 시각·사람을 그대로 되살린다 */
 const prev = { prevDoneAt: '2026-11-27 09:30:00', prevDoneBy: 'you' };
-const reopened = (repeatMoved = false) => ok({ repeatMoved, ...prev });
+const reopened = () => ok(prev);
 
 beforeEach(() => {
   Object.values(actions).forEach((f) => f.mockReset().mockResolvedValue(ok()));
@@ -108,8 +105,6 @@ const blank: TodoDraft = {
   title: '',
   memo: '',
   assignee: null,
-  due: null,
-  repeat: null,
   done: false,
 };
 const radio = (group: string, name: string | RegExp) =>
@@ -122,12 +117,12 @@ const radio = (group: string, name: string | RegExp) =>
     ) as HTMLElement;
 
 describe('TodoSheet', () => {
-  it('opens with defaults 같이 · 없음 · 없음 and focuses the title', () => {
+  it('opens with 같이, no due or repeat rows, and focuses the title', () => {
     render(<SheetHarness initial={blank} />);
     expect(screen.getByLabelText('할 일')).toHaveFocus();
     expect(radio('담당', '같이')).toHaveAttribute('aria-checked', 'true');
-    expect(radio('기한', '없음')).toHaveAttribute('aria-checked', 'true');
-    expect(radio('반복', '없음')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByRole('radiogroup', { name: '기한' })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: '반복' })).toBeNull();
     // 나를 맨 앞에, 상대는 이름으로
     const people = screen
       .getAllByRole('radio')
@@ -147,8 +142,6 @@ describe('TodoSheet', () => {
       title: '화분 물 주기',
       memo: null,
       assignee: null,
-      dueOn: null,
-      repeatRule: null,
     });
     // 토스트 없이 닫는다
     expect(screen.getByRole('status')).toBeEmptyDOMElement();
@@ -173,24 +166,14 @@ describe('TodoSheet', () => {
   });
 
   it('says 이미 있음 when an open item has the same title, without blocking the save', async () => {
-    render(
-      <SheetHarness
-        initial={blank}
-        open={[
-          { title: '분리수거', due_on: '2026-12-05', repeat_rule: 'weekly:6' },
-          { title: '책장 정리', due_on: null, repeat_rule: null },
-        ]}
-      />,
-    );
+    render(<SheetHarness initial={blank} open={[{ title: '분리수거' }, { title: '책장 정리' }]} />);
     const title = screen.getByLabelText('할 일');
     fireEvent.change(title, { target: { value: '장보기' } });
     expect(screen.queryByText('이미 있음')).toBeNull();
     fireEvent.change(title, { target: { value: ' 분리수거 ' } });
-    expect(screen.getByText('이미 있음').parentElement).toHaveTextContent(
-      '이미 있음12/5 (토)↻ 매주 토',
-    );
+    expect(screen.getByText('이미 있음')).toHaveClass('todo-dup');
     fireEvent.change(title, { target: { value: '책장 정리' } });
-    expect(screen.getByText('이미 있음').parentElement).toHaveTextContent(/^이미 있음$/);
+    expect(screen.getByText('이미 있음')).toHaveClass('todo-dup');
     expect(screen.getByRole('button', { name: '저장' })).toBeEnabled();
     // 같이 칩에도 반반 점
     expect(radio('담당', '같이').querySelector('i')?.getAttribute('style')).toContain(
@@ -208,67 +191,17 @@ describe('TodoSheet', () => {
     expect(actions.addTodo).not.toHaveBeenCalled();
   });
 
-  it('keeps every chip of a burst and picks assignee, due and repeat', () => {
+  it('keeps every chip of a burst and sends no due or repeat', async () => {
     render(<SheetHarness initial={blank} />);
     act(() => {
+      radio('담당', '나래').click();
       radio('담당', '나').click();
-      radio('기한', '내일').click();
-      radio('반복', /^매주/).click();
     });
-    // 내일(11/29)은 일요일
-    expect(state()).toMatchObject({ assignee: 'me', due: '2026-11-29', repeat: 'weekly:0' });
-    expect(radio('반복', '매주 일')).toHaveAttribute('aria-checked', 'true');
-    expect(radio('반복', '매달 29일')).toBeInTheDocument();
-  });
-
-  it('marks 주말 for today on a weekend (오늘 wins) and offers 주말 on weekdays', () => {
-    render(<SheetHarness initial={{ ...blank, due: '2026-11-28' }} />);
-    expect(radio('기한', '오늘')).toHaveAttribute('aria-checked', 'true');
-    expect(radio('기한', '주말')).toHaveAttribute('aria-checked', 'false');
-  });
-
-  it('fills the due date with today when a repeat is chosen without one, and clears repeat with the due', () => {
-    render(<SheetHarness initial={blank} />);
-    fireEvent.click(radio('반복', '매일'));
-    expect(state()).toMatchObject({ repeat: 'daily', due: '2026-11-28' });
-    fireEvent.click(radio('반복', /^매달/));
-    expect(state()).toMatchObject({ repeat: 'monthly:28' });
-    fireEvent.click(radio('기한', '없음'));
-    expect(state()).toMatchObject({ due: null, repeat: null });
-  });
-
-  it('moves the repeat day with the due date, keeping daily as is', () => {
-    render(<SheetHarness initial={{ ...blank, due: '2026-11-28', repeat: 'weekly:6' }} />);
-    fireEvent.click(radio('기한', '내일'));
-    expect(state()).toMatchObject({ due: '2026-11-29', repeat: 'weekly:0' });
-    fireEvent.click(radio('반복', /^매달/));
-    fireEvent.change(document.querySelector('.todo-date') as HTMLInputElement, {
-      target: { value: '2026-12-31' },
-    });
-    expect(state()).toMatchObject({ due: '2026-12-31', repeat: 'monthly:32' });
-    // 날짜 칩이 그 날을 말한다
-    expect(radio('기한', '12/31 (목)')).toHaveAttribute('aria-checked', 'true');
-    fireEvent.click(radio('반복', '매일'));
-    fireEvent.click(radio('기한', '오늘'));
-    expect(state()).toMatchObject({ due: '2026-11-28', repeat: 'daily' });
-  });
-
-  it('opens the native date picker from the 날짜 chip', () => {
-    render(<SheetHarness initial={blank} />);
-    const input = document.querySelector('.todo-date') as HTMLInputElement & {
-      showPicker?: () => void;
-    };
-    const show = vi.fn();
-    input.showPicker = show;
-    fireEvent.click(screen.getByRole('radio', { name: '날짜 고르기' }));
-    expect(show).toHaveBeenCalled();
-    // 막히면 click으로
-    input.showPicker = () => {
-      throw new Error('blocked');
-    };
-    const click = vi.spyOn(input, 'click');
-    fireEvent.click(screen.getByRole('radio', { name: '날짜 고르기' }));
-    expect(click).toHaveBeenCalled();
+    expect(state()).toMatchObject({ assignee: 'me' });
+    fireEvent.change(screen.getByLabelText('할 일'), { target: { value: '장보기' } });
+    fireEvent.click(screen.getByRole('button', { name: '저장' }));
+    await waitFor(() => expect(actions.addTodo).toHaveBeenCalled());
+    expect(actions.addTodo).toHaveBeenCalledWith({ title: '장보기', memo: null, assignee: 'me' });
   });
 
   it('adds a memo only when asked', () => {
@@ -316,15 +249,12 @@ describe('TodoSheet', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('되살리지 못함'));
   });
 
-  it('offers 다시 열기 for a finished item, saying when the repeat moved on', async () => {
-    actions.reopenTodo.mockResolvedValueOnce(reopened(true));
+  it('offers 다시 열기 for a finished item with an undo', async () => {
     render(<SheetHarness initial={{ ...blank, id: 9, title: '분리수거', done: true }} />);
     expect(screen.queryByRole('button', { name: '삭제' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '다시 열기' }));
     await waitFor(() => expect(state()).toBeNull());
-    expect(screen.getByRole('status')).toHaveTextContent(
-      '다시 열었습니다 · 반복은 다음 회차에 있습니다',
-    );
+    expect(screen.getByRole('status')).toHaveTextContent(/^다시 열었습니다/);
     fireEvent.click(screen.getByRole('button', { name: '되돌리기' }));
     // 새로 끝내는 것이 아니라 원래 끝낸 시각·사람을 되살린다
     await waitFor(() =>
@@ -337,9 +267,7 @@ describe('TodoSheet', () => {
   });
 
   it('offers no undo when the reopened item had nothing to restore', async () => {
-    actions.reopenTodo.mockResolvedValueOnce(
-      ok({ repeatMoved: false, prevDoneAt: null, prevDoneBy: null }),
-    );
+    actions.reopenTodo.mockResolvedValueOnce(ok({ prevDoneAt: null, prevDoneBy: null }));
     render(<SheetHarness initial={{ ...blank, id: 9, title: 'z', done: true }} />);
     fireEvent.click(screen.getByRole('button', { name: '다시 열기' }));
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('다시 열었습니다'));
@@ -387,8 +315,6 @@ const host = (data: TodoContextData | Promise<TodoContextData | null>, extra?: R
             id: 3,
             title: '관리비',
             assignee: 'you',
-            due_on: '2026-12-01',
-            repeat_rule: 'weekly:2',
             memo: 'm',
           })}
         />
@@ -518,23 +444,22 @@ describe('TodoProvider', () => {
   });
 });
 
-const groups = (over: Partial<TodoGroups> = {}): TodoGroups => ({
-  overdue: [todo({ id: 1, title: '세탁소', assignee: 'me', due_on: '2026-11-26' })],
-  today: [
-    todo({ id: 2, title: '분리수거', due_on: '2026-11-28', repeat_rule: 'weekly:6' }),
-    todo({ id: 3, title: '관리비 이체', assignee: 'you', due_on: '2026-11-28', memo: '계좌' }),
-  ],
-  week: [todo({ id: 4, title: '장보기', assignee: 'me', due_on: '2026-12-01' })],
-  later: [todo({ id: 5, title: '자동차 검사', assignee: 'you', due_on: '2026-12-20' })],
-  someday: [todo({ id: 6, title: '책장 정리' })],
-  ...over,
-});
+/** 열린 할 일, 만든 순 */
+const openList = (): TodoRow[] => [
+  todo({ id: 1, title: '세탁소', assignee: 'me' }),
+  todo({ id: 2, title: '분리수거' }),
+  todo({ id: 3, title: '관리비 이체', assignee: 'you', memo: '계좌' }),
+  todo({ id: 4, title: '장보기', assignee: 'me' }),
+  todo({ id: 5, title: '자동차 검사', assignee: 'you' }),
+  todo({ id: 6, title: '책장 정리' }),
+];
+const titles = () => [...document.querySelectorAll('.todo-item-title')].map((t) => t.textContent);
 
-const summary = (g = groups(), who: string | null = null, extra?: React.ReactNode) => (
+const summary = (list = openList(), who: string | null = null, extra?: React.ReactNode) => (
   <ToastProvider>
     <QuickProvider>
       <TodoProvider data={ctx}>
-        <TodoSummaryScreen groups={g} members={members} me="me" today="2026-11-28" who={who} />
+        <TodoSummaryScreen open={list} members={members} me="me" who={who} />
         {extra}
       </TodoProvider>
     </QuickProvider>
@@ -542,21 +467,27 @@ const summary = (g = groups(), who: string | null = null, extra?: React.ReactNod
 );
 
 describe('TodoSummaryScreen', () => {
-  it('groups in order with counts, the overdue count as a red chip', () => {
+  it('lists everything in one card in the order given, without group heads', () => {
     render(summary());
-    const heads = [...document.querySelectorAll('.ui-section-head h2')].map((h) => h.textContent);
-    expect(heads).toEqual(['밀린 일 1', '오늘 2', '이번 주 1', '나중 1', '언젠가 1']);
-    expect(document.querySelector('.ui-chip.is-neg')).toHaveTextContent('1');
+    expect(titles()).toEqual([
+      '세탁소',
+      '분리수거',
+      '관리비 이체',
+      '장보기',
+      '자동차 검사',
+      '책장 정리',
+    ]);
+    expect(document.querySelectorAll('.todo .ui-card')).toHaveLength(1);
+    expect(document.querySelector('.ui-section-head')).toBeNull();
   });
 
-  it('writes the second line per group: overdue days, no date for today, weekday, date', () => {
+  it('writes only the person on the second line', () => {
     render(summary());
     const sub = (title: string) =>
       screen.getByText(title).closest('.todo-item')?.querySelector('.todo-item-sub')?.textContent;
-    expect(sub('세탁소')).toBe('나2일 지남');
-    expect(sub('분리수거')).toBe('같이↻ 매주 토');
-    expect(sub('장보기')).toBe('나화요일');
-    expect(sub('자동차 검사')).toBe('나래12/20 (일)');
+    expect(sub('세탁소')).toBe('나');
+    expect(sub('분리수거')).toBe('같이');
+    expect(sub('자동차 검사')).toBe('나래');
     expect(screen.getByRole('img', { name: '메모 있음' })).toBeInTheDocument();
   });
 
@@ -593,7 +524,7 @@ describe('TodoSummaryScreen', () => {
   });
 
   it('shows filter-specific empty states with an add button', () => {
-    const empty = { overdue: [], today: [], week: [], later: [], someday: [] };
+    const empty: TodoRow[] = [];
     const { unmount } = render(summary(empty));
     expect(screen.getByText('할 일이 없습니다')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '할 일 추가' }));
@@ -614,21 +545,15 @@ describe('TodoSummaryScreen', () => {
   it('hides the chips when there is only one member', () => {
     render(
       <ToastProvider>
-        <TodoSummaryScreen
-          groups={groups()}
-          members={[members[0]]}
-          me="me"
-          today="2026-11-28"
-          who={null}
-        />
+        <TodoSummaryScreen open={openList()} members={[members[0]]} me="me" who={null} />
       </ToastProvider>,
     );
     expect(screen.queryByRole('group', { name: '담당' })).toBeNull();
   });
 
-  it('checks optimistically: fill and strike, dwell, collapse, then a toast with the next date', async () => {
+  it('checks optimistically: fill and strike, dwell, collapse, then a toast', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    actions.completeTodo.mockResolvedValue(ok({ nextId: 9, nextDue: '2026-12-05' }));
+    actions.completeTodo.mockResolvedValue(ok({ alreadyDone: false }));
     render(summary());
     fireEvent.click(screen.getByRole('checkbox', { name: '분리수거 끝내기' }));
     const row = screen.getByText('분리수거').closest('.todo-item') as HTMLElement;
@@ -638,7 +563,7 @@ describe('TodoSummaryScreen', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: '분리수거 끝내기' }));
     expect(actions.completeTodo).toHaveBeenCalledTimes(1);
     await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent('분리수거 끝 · 다음 12/5 (토)'),
+      expect(screen.getByRole('status')).toHaveTextContent(/^분리수거 끝되돌리기$/),
     );
     act(() => {
       vi.advanceTimersByTime(CHECK_DWELL_MS);
@@ -654,17 +579,7 @@ describe('TodoSummaryScreen', () => {
     await waitFor(() => expect(actions.reopenTodo).toHaveBeenCalledWith(2));
   });
 
-  it('says when the undo reopened without the repeat, and when it failed', async () => {
-    actions.reopenTodo.mockResolvedValueOnce(ok({ repeatMoved: true }));
-    const { unmount } = render(summary());
-    fireEvent.click(screen.getByRole('checkbox', { name: '분리수거 끝내기' }));
-    fireEvent.click(await screen.findByRole('button', { name: '되돌리기' }));
-    await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent(
-        '다시 열었습니다 · 반복은 다음 회차에 있습니다',
-      ),
-    );
-    unmount();
+  it('says when the undo failed', async () => {
     actions.reopenTodo.mockResolvedValueOnce({ ok: false, error: '되돌림 실패' });
     render(summary());
     fireEvent.click(screen.getByRole('checkbox', { name: '세탁소 끝내기' }));
@@ -701,17 +616,13 @@ describe('TodoSummaryScreen', () => {
 
   it('plays the dwell and collapse in place even when the server drops the row first', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    const g = groups();
+    const g = openList();
     const { rerender } = render(summary(g));
     fireEvent.click(screen.getByRole('checkbox', { name: '분리수거 끝내기' }));
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^분리수거 끝/));
     // 600ms 전에 새 목록이 왔다 - 끝낸 줄이 빠져 있다
-    rerender(summary({ ...g, today: g.today.slice(1) }));
-    const titles = () =>
-      [...document.querySelectorAll('.ui-section')]
-        .find((s) => s.textContent?.startsWith('오늘'))
-        ?.querySelectorAll('.todo-item-title');
-    expect([...(titles() ?? [])].map((t) => t.textContent)).toEqual(['분리수거', '관리비 이체']);
+    rerender(summary(g.filter((t) => t.id !== 2)));
+    expect(titles().slice(0, 3)).toEqual(['세탁소', '분리수거', '관리비 이체']);
     const row = screen.getByText('분리수거').closest('.todo-item') as HTMLElement;
     expect(row).toHaveClass('is-checked');
     act(() => {
@@ -722,30 +633,28 @@ describe('TodoSummaryScreen', () => {
       vi.advanceTimersByTime(COLLAPSE_MS);
     });
     expect(screen.queryByText('분리수거')).toBeNull();
-    expect(screen.getByRole('heading', { name: '오늘 1' })).toBeInTheDocument();
+    expect(titles()).toHaveLength(5);
   });
 
   it('brings a row the server already dropped back at once on undo', async () => {
     let reopened: (v: unknown) => void = () => {};
     actions.reopenTodo.mockReturnValueOnce(new Promise((r) => (reopened = r)));
-    const g = groups();
+    const g = openList();
     const { rerender } = render(summary(g));
     fireEvent.click(screen.getByRole('checkbox', { name: '분리수거 끝내기' }));
     await screen.findByRole('button', { name: '되돌리기' });
-    rerender(summary({ ...g, today: g.today.slice(1) }));
+    rerender(summary(g.filter((t) => t.id !== 2)));
     fireEvent.click(screen.getByRole('button', { name: '되돌리기' }));
     const row = screen.getByText('분리수거').closest('.todo-item') as HTMLElement;
     expect(row).not.toHaveClass('is-checked');
     // 서버가 다시 열고 새 목록을 주면 사본을 놓는다
     rerender(summary(g));
-    await act(async () => reopened(ok({ repeatMoved: false })));
+    await act(async () => reopened(ok(prev)));
     expect(screen.getAllByText('분리수거')).toHaveLength(1);
   });
 
   it('says 이미 끝난 일 without an undo when the other person finished it first', async () => {
-    actions.completeTodo.mockResolvedValueOnce(
-      ok({ nextId: null, nextDue: null, alreadyDone: true }),
-    );
+    actions.completeTodo.mockResolvedValueOnce(ok({ alreadyDone: true }));
     render(summary());
     fireEvent.click(screen.getByRole('checkbox', { name: '관리비 이체 끝내기' }));
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('이미 끝난 일'));
@@ -758,13 +667,7 @@ describe('TodoSummaryScreen', () => {
     const { rerender } = render(summary());
     fireEvent.click(screen.getByText('책장 정리'));
     expect(screen.getByRole('dialog', { name: '할 일 고치기' })).toBeInTheDocument();
-    const g = groups();
-    rerender(
-      summary({
-        ...g,
-        week: [...g.week, todo({ id: 9, title: '분리수거', due_on: '2026-12-05' })],
-      }),
-    );
+    rerender(summary([...openList(), todo({ id: 9, title: '빨래 개기' })]));
     expect(document.querySelectorAll('.todo-item.is-flash')).toHaveLength(1);
     expect(scroll).toHaveBeenCalledWith({ block: 'nearest', behavior: 'smooth' });
     expect(scroll.mock.contexts[0]).toBe(document.querySelector('.todo-item.is-flash'));
@@ -778,8 +681,6 @@ describe('TodoDoneScreen', () => {
       title: '분리수거',
       done_at: '2026-11-28 00:12:00',
       done_by: 'you',
-      repeat_rule: 'weekly:6',
-      due_on: '2026-11-28',
     }),
     todo({ id: 12, title: '우유 사기', done_at: '2026-11-27 23:40:00', done_by: 'me' }),
     todo({ id: 13, title: '관리비 이체', done_at: '2026-11-27 12:40:00', done_by: 'me' }),
@@ -813,8 +714,7 @@ describe('TodoDoneScreen', () => {
     expect(heads).toEqual(['오늘', '어제', '11월 20일 (금)']);
     const sub = (t: string) =>
       screen.getByText(t).closest('.todo-item')?.querySelector('.todo-item-sub')?.textContent;
-    // 원래 기한이 같은 제목의 반복 중 어느 회차였는지 가른다
-    expect(sub('분리수거')).toBe('11/28 몫 · 나래가 끝냄 · 09:12 · ↻ 매주 토');
+    expect(sub('분리수거')).toBe('나래가 끝냄 · 09:12');
     expect(sub('우유 사기')).toBe('내가 끝냄 · 08:40');
     expect(screen.getByRole('link', { name: '더 보기' })).toHaveAttribute(
       'href',
@@ -838,14 +738,7 @@ describe('TodoDoneScreen', () => {
     expect(screen.getByText('우유 사기')).toBeInTheDocument();
   });
 
-  it('handles a moved repeat, a failed reopen and a failed undo', async () => {
-    actions.reopenTodo.mockResolvedValueOnce(reopened(true));
-    const { unmount } = render(doneScreen());
-    fireEvent.click(screen.getByRole('checkbox', { name: '분리수거 다시 열기' }));
-    await waitFor(() =>
-      expect(screen.getByRole('status')).toHaveTextContent('반복은 다음 회차에 있습니다'),
-    );
-    unmount();
+  it('handles a failed reopen and a failed undo', async () => {
     actions.reopenTodo.mockResolvedValueOnce({ ok: false, error: '못 엶' });
     const r = render(doneScreen());
     fireEvent.click(screen.getByRole('checkbox', { name: '병원 예약 다시 열기' }));

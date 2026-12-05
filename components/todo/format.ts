@@ -1,9 +1,6 @@
-/* 할 일 화면이 쓰는 날짜·사람·반복 표기. 서버와 클라이언트가 함께 쓴다('use client'를 붙이지 않는다) */
+/* 할 일 화면이 쓰는 날짜·사람 표기. 서버와 클라이언트가 함께 쓴다('use client'를 붙이지 않는다) */
 
-import { daysInMonth } from '@/lib/month';
 import { PERSON_COLORS } from '@/lib/people';
-
-export type RepeatRule = 'daily' | `weekly:${number}` | `monthly:${number}`;
 
 const DOW = ['일', '월', '화', '수', '목', '금', '토'];
 
@@ -88,68 +85,6 @@ export function addDays(ymd: string, n: number): string {
 }
 
 export const dowIndex = (ymd: string) => utc(ymd).getUTCDay();
-
-/** `12/20 (일)` */
-/** `11/28` - 끝낸 일 줄의 원래 기한처럼 요일까지는 필요 없는 곳 */
-export function monthDay(ymd: string): string {
-  return `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8, 10))}`;
-}
-
-export function shortDate(ymd: string): string {
-  return `${Number(ymd.slice(5, 7))}/${Number(ymd.slice(8, 10))} (${DOW[dowIndex(ymd)]})`;
-}
-
-/** 이번 주말 - 이번 토요일. 오늘이 토·일이면 오늘 */
-export function weekendOf(today: string): string {
-  const d = dowIndex(today);
-  if (d === 6 || d === 0) return today;
-  return addDays(today, 6 - d);
-}
-
-/** 두 날 사이 일수(b - a) */
-export function daysBetween(a: string, b: string): number {
-  return Math.round((utc(b).getTime() - utc(a).getTime()) / 86_400_000);
-}
-
-/**
- * 줄의 기한 표기. 밀린 일 `2일 지남`, 오늘은 생략(묶음 머리가 말한다),
- * 이번 주 `토요일`, 그 뒤 `12/20 (일)`.
- */
-export function dueLabel(
-  due: string | null,
-  today: string,
-): { text: string; overdue: boolean } | null {
-  if (!due) return null;
-  if (due < today) return { text: `${daysBetween(due, today)}일 지남`, overdue: true };
-  if (due === today) return null;
-  // 시트의 칩과 같은 이름 - 같은 값이 `내일`과 `일요일` 두 이름을 갖지 않게
-  if (due === addDays(today, 1)) return { text: '내일', overdue: false };
-  if (due <= addDays(today, 6)) return { text: `${DOW[dowIndex(due)]}요일`, overdue: false };
-  return { text: shortDate(due), overdue: false };
-}
-
-/* ── 반복 ─────────────────────────────────────────────────── */
-
-/** `매일` · `매주 목` · `매달 15일` · `매달 말일` */
-export function repeatLabel(rule: RepeatRule | string | null): string | null {
-  if (!rule) return null;
-  if (rule === 'daily') return '매일';
-  const [kind, raw] = rule.split(':');
-  const n = Number(raw);
-  if (kind === 'weekly') return `매주 ${DOW[n] ?? ''}`;
-  if (kind === 'monthly') return n === 32 ? '매달 말일' : `매달 ${n}일`;
-  return null;
-}
-
-/**
- * 반복의 요일·날짜는 기한에서 가져온다(요일 고르는 칸을 따로 두지 않는다).
- * 기한이 그 달 말일이면 `매달 말일`(32)로 - 계획의 `pay_day = 32`와 같은 표현이다.
- */
-export function rulesFor(due: string): { weekly: RepeatRule; monthly: RepeatRule } {
-  const day = Number(due.slice(8, 10));
-  const last = day === daysInMonth(due.slice(0, 7));
-  return { weekly: `weekly:${dowIndex(due)}`, monthly: `monthly:${last ? 32 : day}` };
-}
 
 /* ── 끝낸 시각 ───────────────────────────────────────────── */
 

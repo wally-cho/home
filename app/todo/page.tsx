@@ -1,8 +1,7 @@
 import { redirect } from 'next/navigation';
 import { currentUser } from '@/auth';
-import { getOpenTodos, groupTodos } from '@/lib/todo';
+import { getOpenTodos } from '@/lib/todo';
 import { getMembersCached } from '@/lib/members';
-import { today } from '@/lib/month';
 import { TodoSummaryScreen } from '@/components/todo/TodoSummaryScreen';
 import { whoFromParam } from '@/components/todo/format';
 
@@ -18,7 +17,6 @@ export default async function TodoPage({
   const me = await currentUser();
   if (!me) redirect('/login');
 
-  const t = today();
   const [open, members, { who }] = await Promise.all([
     getOpenTodos(),
     getMembersCached(),
@@ -28,10 +26,9 @@ export default async function TodoPage({
 
   return (
     <TodoSummaryScreen
-      groups={groupTodos(open, t.ymd)}
+      open={open}
       members={list}
       me={me}
-      today={t.ymd}
       // 모르는 값은 전체로 - 주소를 손으로 고쳐도 빈 목록이 되지 않게
       who={whoFromParam(who, me, list)}
     />

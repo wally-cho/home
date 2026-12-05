@@ -14,7 +14,7 @@ export async function loadTodoData(): Promise<TodoContextData | null> {
     return {
       members: members.map((m) => ({ kakao_id: m.kakao_id, name: m.name, hue: m.hue })),
       me,
-      open: open.map((t) => ({ title: t.title, due_on: t.due_on, repeat_rule: t.repeat_rule })),
+      open: open.map((t) => ({ title: t.title })),
     };
   } catch (err) {
     console.warn('[todo] 할 일 시트 재료를 읽지 못했습니다', err);

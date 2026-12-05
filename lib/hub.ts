@@ -2,7 +2,6 @@ import 'server-only';
 import { db, BOOK_ID, type Db } from './db';
 import { getPlan, getUpcoming, totalsOf } from './plan';
 import { getSources } from './calendar';
-import { todoCounts } from './todo';
 import { memberRows } from './members';
 import { budgetState, man1, won } from './money';
 import { monthRange } from './month';
@@ -191,25 +190,21 @@ export const scheduleSummary: Summarizer = async (ctx = {}) => {
 
 /**
  * 할 일 카드. 읽기만 한다. 개수는 **둘 다의 것**이다 - 허브는 집 전체의 지금을 보여준다.
- * **기한과 상관없이 남은 할 일 전부를 센다.** 기한이 오늘·지난 것만 세던 때는 기한 없는 할 일
- * (추가의 기본값)이 허브에 한 번도 나오지 않았다.
+ * 남은 할 일 전부를 센다.
  *
  *   남은 것이 있음  `남은 할 일 5건`(ok) · 보조 앞의 제목 둘 / `나 1 · 나래 1 · 같이 3`
- *                   밀린 것이 있으면 경고 `밀린 일 2건`(경고가 있으면 화면은 보조 줄을 하나만 그린다)
  *   하나도 없음     `할 일 없음`(muted)
  *
- * 제목 순서는 기한 순이고 기한 없는 것이 뒤다(밀린 것이 먼저 보인다).
+ * 제목 순서는 만든 순(오래된 것이 먼저)이다 - 할 일 요약과 같다. 기한은 뺐다(2026-12-05).
  * 사람 나눔은 보는 사람(`ctx.viewer`)을 `나`로 부른다. 모르면 구성원 이름으로 부른다.
  */
 export const todoSummary: Summarizer = async (ctx = {}) => {
   const d = ctx.db ?? db;
-  const t = kst(ctx.now ?? new Date());
-  const [counts, open, members] = await Promise.all([
-    todoCounts(t.ymd, d),
+  const [open, members] = await Promise.all([
     d.query<{ title: string; assignee: string | null }>(
       `SELECT title, assignee FROM todo
         WHERE book_id = ? AND deleted_at IS NULL AND done_at IS NULL
-        ORDER BY due_on IS NULL, due_on, id`,
+        ORDER BY id`,
       [BOOK_ID],
     ),
     memberRows(d),
@@ -252,7 +247,6 @@ export const todoSummary: Summarizer = async (ctx = {}) => {
     headline: `남은 할 일 ${open.length}건`,
     tone: 'ok',
     lines: [titles, split],
-    ...(counts.overdue ? { alert: `밀린 일 ${counts.overdue}건` } : {}),
   };
 };
 

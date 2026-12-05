@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ensureMember, getMembers, getMembersCached, memberRows } from '@/lib/members';
-import { doneStats, getDoneTodos, getOpenTodos, todoCounts } from '@/lib/todo';
+import { doneStats, getDoneTodos, getOpenTodos } from '@/lib/todo';
 import { todoSummary, SUMMARIES } from '@/lib/hub';
 import { unwrap } from '@/lib/result';
 import { describeDb, one, q } from './helpers';
@@ -116,7 +116,7 @@ describeDb('members', () => {
 // ── 할 일 쓰기 ──────────────────────────────────────────────
 
 describeDb('todo actions', () => {
-  it('adds with just a title as together, no due date, and revalidates the todo area and the hub', async () => {
+  it('adds with just a title as together and revalidates the todo area and the hub', async () => {
     const { id } = unwrap(await A.addTodo({ title: '세탁소' }));
     expect(await todo(id)).toMatchObject({
       title: '세탁소',
@@ -138,23 +138,27 @@ describeDb('todo actions', () => {
       ok: false,
       error: '담당을 다시 골라주세요',
     });
-    expect(await A.addTodo({ title: 'a', repeatRule: 'yearly' })).toMatchObject({ ok: false });
     expect(await one(`SELECT COUNT(*) AS n FROM todo`)).toEqual({ n: 0 });
     m.currentUser.mockImplementation(async () => null);
     await expect(A.addTodo({ title: 'a' })).rejects.toThrow('로그인이 필요합니다');
   });
 
-  it('updates and marks the row as edited', async () => {
-    const { id } = unwrap(await A.addTodo({ title: '관리비' }));
-    unwrap(
-      await A.updateTodo({
-        id,
-        title: '관리비 내기',
-        assignee: '222',
-        dueOn: '2026-12-25',
-        repeatRule: 'monthly:25',
-      }),
-    );
+  it('never writes a due date or repeat, even when an old screen sends them', async () => {
+    const old = { title: '관리비', dueOn: '2026-12-25', repeatRule: 'monthly:25' };
+    const { id } = unwrap(await A.addTodo(old));
+    expect(await todo(id)).toMatchObject({ due_on: null, repeat_rule: null });
+    // 잘못된 값이어도 읽지 않으니 막지 않는다
+    const bad = { ...old, dueOn: '2026-02-30', repeatRule: 'yearly' };
+    expect(await A.addTodo(bad)).toMatchObject({ ok: true });
+  });
+
+  it('updates and marks the row as edited, leaving a leftover due date and repeat as they are', async () => {
+    const r = (await q(
+      `INSERT INTO todo (book_id, title, due_on, repeat_rule) VALUES (1, '관리비', '2026-12-25', 'monthly:25')`,
+    )) as unknown as { insertId: number };
+    const id = Number(r.insertId);
+    const edit = { id, title: '관리비 내기', assignee: '222', dueOn: null, repeatRule: null };
+    unwrap(await A.updateTodo(edit));
     expect(await todo(id)).toMatchObject({
       title: '관리비 내기',
       assignee: '222',
@@ -164,124 +168,40 @@ describeDb('todo actions', () => {
     });
   });
 
-  it('completes a one-off todo without creating another, and twice is a no-op', async () => {
-    const { id } = unwrap(await A.addTodo({ title: '우체국', dueOn: '2026-11-28' }));
-    expect(unwrap(await A.completeTodo(id))).toEqual({
-      nextId: null,
-      nextDue: null,
-      alreadyDone: false,
-    });
-    expect(unwrap(await A.completeTodo(id))).toEqual({
-      nextId: null,
-      nextDue: null,
-      alreadyDone: true,
-    });
+  it('completes a todo without creating another, and twice is a no-op', async () => {
+    const { id } = unwrap(await A.addTodo({ title: '우체국' }));
+    expect(unwrap(await A.completeTodo(id))).toEqual({ alreadyDone: false });
+    expect(unwrap(await A.completeTodo(id))).toEqual({ alreadyDone: true });
     expect(await todo(id)).toMatchObject({ done: 1, done_by: '111' });
     expect(await one(`SELECT COUNT(*) AS n FROM todo`)).toEqual({ n: 1 });
   });
 
-  it('completes a repeating todo and creates the next occurrence in the same go', async () => {
+  it('completes an old row that still has a repeat without creating the next occurrence', async () => {
     setToday('2026-12-29');
-    const { id } = unwrap(
-      await A.addTodo({
-        title: '분리수거',
-        assignee: '222',
-        dueOn: '2026-12-29',
-        repeatRule: 'weekly:2',
-        memo: '화요일',
-      }),
-    );
-    const { nextId, nextDue } = unwrap(await A.completeTodo(id));
-    expect(nextDue).toBe('2027-01-05');
-    expect(await todo(nextId!)).toMatchObject({
-      title: '분리수거',
-      assignee: '222',
-      due_on: '2027-01-05',
-      repeat_rule: 'weekly:2',
-      done: 0,
-      edited: 0,
-    });
-    expect((await todo(id))?.next_id).toBe(nextId);
+    const r = (await q(
+      `INSERT INTO todo (book_id, title, due_on, repeat_rule) VALUES (1, '분리수거', '2026-12-29', 'weekly:2')`,
+    )) as unknown as { insertId: number };
+    const id = Number(r.insertId);
+    expect(unwrap(await A.completeTodo(id))).toEqual({ alreadyDone: false });
+    expect(await todo(id)).toMatchObject({ done: 1, next_id: null });
+    expect(await one(`SELECT COUNT(*) AS n FROM todo`)).toEqual({ n: 1 });
+    // 다시 열고 되돌려도 새 회차가 생기지 않는다
+    const back = unwrap(await A.reopenTodo(id));
+    unwrap(await A.recompleteTodo(id, { doneAt: back.prevDoneAt!, doneBy: back.prevDoneBy! }));
+    expect(await one(`SELECT COUNT(*) AS n FROM todo`)).toEqual({ n: 1 });
   });
 
-  it('monthly 31 finished on Jan 31 comes back on Feb 28', async () => {
-    setToday('2027-01-31');
-    const { id } = unwrap(
-      await A.addTodo({ title: '월말 정산', dueOn: '2027-01-31', repeatRule: 'monthly:31' }),
-    );
-    const { nextId } = unwrap(await A.completeTodo(id));
-    expect((await todo(nextId!))?.due_on).toBe('2027-02-28');
-  });
-
-  it('a repeat finished late comes back after today, not overdue again', async () => {
-    setToday('2026-11-28'); // 토요일
-    const { id } = unwrap(
-      await A.addTodo({ title: '분리수거', dueOn: '2026-11-19', repeatRule: 'weekly:4' }),
-    );
-    expect(unwrap(await A.completeTodo(id)).nextDue).toBe('2026-12-03'); // 다음 목요일
-  });
-
-  it('reopening removes the untouched next occurrence and keeps the repeat on the original', async () => {
-    setToday('2026-11-28');
-    const { id } = unwrap(
-      await A.addTodo({ title: '물 주기', dueOn: '2026-11-28', repeatRule: 'daily' }),
-    );
-    const { nextId } = unwrap(await A.completeTodo(id));
-    expect(unwrap(await A.reopenTodo(id))).toMatchObject({ repeatMoved: false });
-    expect(await todo(id)).toMatchObject({
-      done: 0,
-      done_by: null,
-      repeat_rule: 'daily',
-      next_id: null,
-    });
-    expect(await todo(nextId!)).toBeUndefined();
-  });
-
-  it('reopening after the next occurrence was edited or finished opens the original without its repeat', async () => {
-    setToday('2026-11-28');
-    for (const touch of ['edit', 'done'] as const) {
-      const { id } = unwrap(
-        await A.addTodo({ title: touch, dueOn: '2026-11-28', repeatRule: 'daily' }),
-      );
-      const { nextId } = unwrap(await A.completeTodo(id));
-      if (touch === 'edit')
-        unwrap(
-          await A.updateTodo({
-            id: nextId!,
-            title: '고친 회차',
-            repeatRule: 'daily',
-            dueOn: '2026-11-30',
-          }),
-        );
-      if (touch === 'done')
-        await q(`UPDATE todo SET done_at = NOW(), done_by = '222' WHERE id = ?`, [nextId]);
-      expect(unwrap(await A.reopenTodo(id)), touch).toMatchObject({ repeatMoved: true });
-      expect(await todo(id), touch).toMatchObject({ done: 0, repeat_rule: null });
-      expect((await todo(nextId!))?.repeat_rule, touch).toBe('daily');
-    }
-  });
-
-  it('reopening after the next occurrence was deleted removes it and gives the repeat back', async () => {
-    setToday('2026-11-28');
-    const { id } = unwrap(
-      await A.addTodo({ title: '지운 회차', dueOn: '2026-11-28', repeatRule: 'daily' }),
-    );
-    const { nextId } = unwrap(await A.completeTodo(id));
-    unwrap(await A.deleteTodo(nextId!));
-    expect(unwrap(await A.reopenTodo(id))).toMatchObject({ repeatMoved: false });
-    expect(await todo(nextId!)).toBeUndefined();
-    expect((await todo(id))?.repeat_rule).toBe('daily');
+  it('reopens a finished todo and gives back who finished it and when', async () => {
+    const { id } = unwrap(await A.addTodo({ title: '물 주기' }));
+    unwrap(await A.completeTodo(id));
+    const back = unwrap(await A.reopenTodo(id));
+    expect(back).toEqual({ prevDoneAt: expect.any(String), prevDoneBy: '111' });
+    expect(await todo(id)).toMatchObject({ done: 0, done_by: null });
   });
 
   it('reopening an open todo does nothing', async () => {
     const { id } = unwrap(await A.addTodo({ title: '안 끝낸 일' }));
-    expect(unwrap(await A.reopenTodo(id))).toMatchObject({ repeatMoved: false });
-  });
-
-  it('a repeat added without a due date is due today', async () => {
-    setToday('2026-11-28');
-    const { id } = unwrap(await A.addTodo({ title: '물 주기', repeatRule: 'daily' }));
-    expect((await todo(id))?.due_on).toBe('2026-11-28');
+    expect(unwrap(await A.reopenTodo(id))).toEqual({ prevDoneAt: null, prevDoneBy: null });
   });
 
   it('deletes softly and restores', async () => {
@@ -297,11 +217,7 @@ describeDb('todo actions', () => {
       `INSERT INTO todo (book_id, title, repeat_rule, due_on) VALUES (2, '남의 일', 'daily', '2026-11-28')`,
     )) as unknown as { insertId: number };
     const id = Number(r.insertId);
-    expect(unwrap(await A.completeTodo(id))).toEqual({
-      nextId: null,
-      nextDue: null,
-      alreadyDone: false,
-    });
+    expect(unwrap(await A.completeTodo(id))).toEqual({ alreadyDone: false });
     unwrap(await A.deleteTodo(id));
     unwrap(await A.updateTodo({ id, title: '바꿈' }));
     expect(await todo(id)).toMatchObject({ title: '남의 일', done: 0, deleted: 0 });
@@ -311,51 +227,51 @@ describeDb('todo actions', () => {
 // ── 읽기 · 허브 ─────────────────────────────────────────────
 
 describeDb('todo reads and the hub card', () => {
+  /** 옛 줄처럼 due_on이 남아 있다. 기한 순과 만든 순이 다르게 넣는다 - 기한을 보면 순서가 틀린다 */
   async function seed() {
     const ids: number[] = [];
     for (const [title, due] of [
+      ['언젠가', null],
+      ['다음 주', '2026-12-02'],
       ['밀린 일', '2026-11-20'],
       ['오늘 일', '2026-11-28'],
       ['오늘 또', '2026-11-28'],
-      ['다음 주', '2026-12-02'],
-      ['언젠가', null],
     ] as const) {
-      ids.push(unwrap(await A.addTodo({ title, dueOn: due })).id);
+      const r = (await q(`INSERT INTO todo (book_id, title, due_on) VALUES (1, ?, ?)`, [
+        title,
+        due,
+      ])) as unknown as { insertId: number };
+      ids.push(Number(r.insertId));
     }
     return ids;
   }
 
-  it('lists only open todos (no done rows) by due date, and done ones most recent first', async () => {
+  it('lists only open todos (no done rows) in the order they were made, and done ones most recent first', async () => {
     const ids = await seed();
     await q(`UPDATE todo SET done_at = '2026-11-27 10:00:00', done_by = '111' WHERE id = ?`, [
-      ids[3],
+      ids[1],
     ]);
     await q(`UPDATE todo SET done_at = '2026-11-28 10:00:00', done_by = '222' WHERE id = ?`, [
-      ids[4],
+      ids[3],
     ]);
     const open = await getOpenTodos();
-    expect(open.map((t) => t.title)).toEqual(['밀린 일', '오늘 일', '오늘 또']);
-    expect(open[0].due_on).toBe('2026-11-20');
+    expect(open.map((t) => t.title)).toEqual(['언젠가', '밀린 일', '오늘 또']);
+    // 남은 기한은 읽지 않는다
+    expect(open[1]).not.toHaveProperty('due_on');
     const { rows } = await getDoneTodos('2026-11-28');
     expect(rows.map((t) => [t.title, t.done_at, t.done_by])).toEqual([
-      ['언젠가', '2026-11-28 10:00:00', '222'],
+      ['오늘 일', '2026-11-28 10:00:00', '222'],
       ['다음 주', '2026-11-27 10:00:00', '111'],
     ]);
   });
 
-  it('counts today, overdue and open', async () => {
-    await seed();
-    expect(await todoCounts('2026-11-28')).toEqual({ today: 2, overdue: 1, open: 5 });
-  });
-
-  it('counts every open todo regardless of due date, titles by due (no date last), and warns about overdue', async () => {
+  it('counts every open todo, titles in the order they were made, and never warns about a leftover due date', async () => {
     await seed();
     const s = await todoSummary({ now: new Date('2026-11-28T03:00:00Z') });
     expect(s).toEqual({
       headline: '남은 할 일 5건',
       tone: 'ok',
-      lines: ['밀린 일 · 오늘 일', '같이 5'],
-      alert: '밀린 일 1건',
+      lines: ['언젠가 · 다음 주', '같이 5'],
       href: '/todo',
     });
     expect(SUMMARIES.todo).toBe(todoSummary);
@@ -364,9 +280,9 @@ describeDb('todo reads and the hub card', () => {
   it('splits by person, calling the viewer 나', async () => {
     await getMembers();
     unwrap(await A.saveMemberName('222', '나래'));
+    unwrap(await A.addTodo({ title: '세탁소', assignee: '111' }));
+    unwrap(await A.addTodo({ title: '관리비 이체', assignee: '222' }));
     unwrap(await A.addTodo({ title: '분리수거' }));
-    unwrap(await A.addTodo({ title: '관리비 이체', dueOn: '2026-12-20', assignee: '222' }));
-    unwrap(await A.addTodo({ title: '세탁소', dueOn: '2026-11-28', assignee: '111' }));
     const now = new Date('2026-11-28T03:00:00Z');
     expect(await todoSummary({ now, viewer: '111' })).toEqual({
       headline: '남은 할 일 3건',
@@ -378,7 +294,7 @@ describeDb('todo reads and the hub card', () => {
     expect((await todoSummary({ now })).lines[1]).toBe('구성원 1 1 · 나래 1 · 같이 1');
   });
 
-  it('shows todos with no due date or a later one, and says 할 일 없음 when empty', async () => {
+  it('says 할 일 없음 when empty', async () => {
     const now = new Date('2026-11-28T03:00:00Z');
     expect(await todoSummary({ now })).toEqual({
       headline: '할 일 없음',
@@ -392,29 +308,14 @@ describeDb('todo reads and the hub card', () => {
       tone: 'ok',
       lines: ['언젠가', '같이 1'],
     });
-    unwrap(await A.addTodo({ title: '자동차 검사', dueOn: '2026-12-20' }));
-    const s = await todoSummary({ now });
-    expect(s.headline).toBe('남은 할 일 2건');
-    expect(s.lines[0]).toBe('자동차 검사 · 언젠가');
-    expect(s.alert).toBeUndefined();
   });
 
   it('cuts long title lines at 30 characters', async () => {
-    unwrap(
-      await A.addTodo({ title: '아주 긴 제목이 들어간 오늘 할 일 하나', dueOn: '2026-11-28' }),
-    );
-    unwrap(await A.addTodo({ title: '또 하나의 긴 제목을 가진 오늘 할 일', dueOn: '2026-11-28' }));
+    unwrap(await A.addTodo({ title: '아주 긴 제목이 들어간 오늘 할 일 하나' }));
+    unwrap(await A.addTodo({ title: '또 하나의 긴 제목을 가진 오늘 할 일' }));
     const s = await todoSummary({ now: new Date('2026-11-28T03:00:00Z') });
     expect([...s.lines[0]].length).toBeLessThanOrEqual(30);
     expect(s.lines[0].endsWith('…')).toBe(true);
-  });
-
-  it('uses the KST date for overdue: 15:30 UTC on the 28th is already the 29th in Seoul', async () => {
-    unwrap(await A.addTodo({ title: '오늘 일', dueOn: '2026-11-28' }));
-    expect((await todoSummary({ now: new Date('2026-11-28T14:30:00Z') })).alert).toBeUndefined();
-    expect((await todoSummary({ now: new Date('2026-11-28T15:30:00Z') })).alert).toBe(
-      '밀린 일 1건',
-    );
   });
 });
 
@@ -499,67 +400,29 @@ describeDb('finished by someone else, and undoing 다시 열기 (L1, L2)', () =>
     m.currentUser.mockImplementation(async () => '222');
     unwrap(await A.completeTodo(id));
     m.currentUser.mockImplementation(async () => '111');
-    expect(unwrap(await A.completeTodo(id))).toEqual({
-      nextId: null,
-      nextDue: null,
-      alreadyDone: true,
-    });
+    expect(unwrap(await A.completeTodo(id))).toEqual({ alreadyDone: true });
     expect(await todo(id)).toMatchObject({ done_by: '222' });
     expect(unwrap(await A.addTodo({ title: '새 일' })).id).toBeGreaterThan(id);
     const fresh = unwrap(await A.addTodo({ title: '처음 끝냄' })).id;
     expect(unwrap(await A.completeTodo(fresh)).alreadyDone).toBe(false);
   });
 
-  it('undoing a reopen restores the original finisher and time, without a second next occurrence', async () => {
-    setToday('2026-11-28');
-    const { id } = unwrap(
-      await A.addTodo({ title: '분리수거', dueOn: '2026-11-28', repeatRule: 'daily' }),
-    );
+  it('undoing a reopen restores the original finisher and time', async () => {
+    const { id } = unwrap(await A.addTodo({ title: '분리수거' }));
     m.currentUser.mockImplementation(async () => '222');
     unwrap(await A.completeTodo(id));
     await q(`UPDATE todo SET done_at = '2026-11-28 01:02:03' WHERE id = ?`, [id]);
     m.currentUser.mockImplementation(async () => '111');
     const r = unwrap(await A.reopenTodo(id));
-    expect(r).toEqual({ repeatMoved: false, prevDoneAt: '2026-11-28 01:02:03', prevDoneBy: '222' });
-    const back = unwrap(
-      await A.recompleteTodo(id, { doneAt: r.prevDoneAt!, doneBy: r.prevDoneBy! }),
-    );
-    expect(back.nextDue).toBe('2026-11-29');
+    expect(r).toEqual({ prevDoneAt: '2026-11-28 01:02:03', prevDoneBy: '222' });
+    unwrap(await A.recompleteTodo(id, { doneAt: r.prevDoneAt!, doneBy: r.prevDoneBy! }));
     expect(
       await one(
-        `SELECT DATE_FORMAT(done_at, '%Y-%m-%d %H:%i:%s') AS at, done_by, next_id FROM todo WHERE id = ?`,
+        `SELECT DATE_FORMAT(done_at, '%Y-%m-%d %H:%i:%s') AS at, done_by FROM todo WHERE id = ?`,
         [id],
       ),
-    ).toEqual({ at: '2026-11-28 01:02:03', done_by: '222', next_id: back.nextId });
-    // 열린 다음 회차는 하나뿐이다
-    expect(
-      await one(`SELECT COUNT(*) AS n FROM todo WHERE done_at IS NULL AND deleted_at IS NULL`),
-    ).toEqual({ n: 1 });
-  });
-
-  it('undoing a reopen whose repeat moved to the next occurrence does not spawn another', async () => {
-    setToday('2026-11-28');
-    const { id } = unwrap(
-      await A.addTodo({ title: '물 주기', dueOn: '2026-11-28', repeatRule: 'daily' }),
-    );
-    const { nextId } = unwrap(await A.completeTodo(id));
-    unwrap(
-      await A.updateTodo({
-        id: nextId!,
-        title: '고친 회차',
-        repeatRule: 'daily',
-        dueOn: '2026-11-29',
-      }),
-    );
-    const r = unwrap(await A.reopenTodo(id));
-    expect(r.repeatMoved).toBe(true);
-    expect(
-      unwrap(await A.recompleteTodo(id, { doneAt: r.prevDoneAt!, doneBy: r.prevDoneBy! })),
-    ).toEqual({
-      nextId: null,
-      nextDue: null,
-    });
-    expect(await one(`SELECT COUNT(*) AS n FROM todo`)).toEqual({ n: 2 });
+    ).toEqual({ at: '2026-11-28 01:02:03', done_by: '222' });
+    expect(await one(`SELECT COUNT(*) AS n FROM todo`)).toEqual({ n: 1 });
   });
 
   it('refuses a malformed restore, and does nothing on a todo that is already done', async () => {
@@ -575,11 +438,8 @@ describeDb('finished by someone else, and undoing 다시 열기 (L1, L2)', () =>
     });
     unwrap(await A.completeTodo(id));
     expect(
-      unwrap(await A.recompleteTodo(id, { doneAt: '2020-01-01 00:00:00', doneBy: '222' })),
-    ).toEqual({
-      nextId: null,
-      nextDue: null,
-    });
+      await A.recompleteTodo(id, { doneAt: '2020-01-01 00:00:00', doneBy: '222' }),
+    ).toMatchObject({ ok: true });
     expect(await todo(id)).toMatchObject({ done_by: '111' });
   });
 });
@@ -589,8 +449,8 @@ describeDb('hub person split follows member order, not numeric key order (L3)', 
     vi.stubEnv('ALLOWED_KAKAO_IDS', '900,15');
     unwrap(await A.saveMemberName('900', '가람'));
     unwrap(await A.saveMemberName('15', '나래'));
-    unwrap(await A.addTodo({ title: 'a', dueOn: '2026-11-28', assignee: '15' }));
-    unwrap(await A.addTodo({ title: 'b', dueOn: '2026-11-28', assignee: '900' }));
+    unwrap(await A.addTodo({ title: 'a', assignee: '15' }));
+    unwrap(await A.addTodo({ title: 'b', assignee: '900' }));
     const s = await todoSummary({ now: new Date('2026-11-28T03:00:00Z') });
     expect(s.lines[1]).toBe('가람 1 · 나래 1');
   });

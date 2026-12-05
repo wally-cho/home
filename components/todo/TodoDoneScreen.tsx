@@ -8,13 +8,12 @@ import type { TodoRow as Todo } from '@/lib/todo';
 import { Card } from '../ui/Card';
 import { EmptyState } from '../ui/EmptyState';
 import { useToast } from '../ui/Toast';
-import { doneByLabel, doneDayLabel, kstOfUtc, monthDay, repeatLabel, type Member } from './format';
+import { doneByLabel, doneDayLabel, kstOfUtc, type Member } from './format';
 import { TodoItemRow } from './TodoRow';
 import { useTodo } from './TodoHost';
 
 /**
- * 끝낸 일 `/todo/done`. 끝낸 날짜로 묶고 최신이 위. 채운 원을 누르면 다시 연다(요약의 원래
- * 묶음으로). 맨 위 한 줄은 이번 주에 끝낸 개수와 사람별 개수 - 칭찬도 경쟁도 아닌 사실 한 줄.
+ * 끝낸 일 `/todo/done`. 끝낸 날짜로 묶고 최신이 위. 채운 원을 누르면 다시 연다. 맨 위 한 줄은 이번 주에 끝낸 개수와 사람별 개수 - 칭찬도 경쟁도 아닌 사실 한 줄.
  */
 export function TodoDoneScreen({
   done,
@@ -56,7 +55,7 @@ export function TodoDoneScreen({
       const { prevDoneAt: doneAt, prevDoneBy: doneBy } = res;
       // 되돌리기는 새로 끝내는 것이 아니라 원래 끝낸 시각·사람을 되살린다
       toast(
-        res.repeatMoved ? '다시 열었습니다 · 반복은 다음 회차에 있습니다' : '다시 열었습니다',
+        '다시 열었습니다',
         doneAt && doneBy
           ? async () => {
               try {
@@ -110,33 +109,22 @@ export function TodoDoneScreen({
           <Card flush>
             {rows
               .filter((r) => r.at.ymd === d)
-              .map(({ t, at }) => {
-                const repeat = repeatLabel(t.repeat_rule);
-                return (
-                  <TodoItemRow
-                    key={t.id}
-                    todo={t}
-                    members={members}
-                    me={me}
-                    today={today}
-                    done
-                    sub={
-                      <>
-                        {/* 원래 기한 - 같은 제목의 반복이 어느 회차였는지 가른다 */}
-                        {t.due_on && (
-                          <>
-                            <span className="num">{monthDay(t.due_on)}</span> 몫 ·{' '}
-                          </>
-                        )}
-                        {doneByLabel(t.done_by, me, members)} · <span className="num">{at.hm}</span>
-                        {repeat && <> · ↻ {repeat}</>}
-                      </>
-                    }
-                    onCheck={() => void reopen(t)}
-                    onOpen={() => openEdit(t)}
-                  />
-                );
-              })}
+              .map(({ t, at }) => (
+                <TodoItemRow
+                  key={t.id}
+                  todo={t}
+                  members={members}
+                  me={me}
+                  done
+                  sub={
+                    <>
+                      {doneByLabel(t.done_by, me, members)} · <span className="num">{at.hm}</span>
+                    </>
+                  }
+                  onCheck={() => void reopen(t)}
+                  onOpen={() => openEdit(t)}
+                />
+              ))}
           </Card>
         </section>
       ))}

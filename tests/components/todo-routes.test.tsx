@@ -14,21 +14,11 @@ vi.mock('next/navigation', () => ({
     throw new Error(`REDIRECT ${to}`);
   },
 }));
-vi.mock('@/lib/todo', async () => {
-  // groupTodos는 진짜를 쓴다(server-only를 피해서 순수 함수만 다시 만든다)
-  return {
-    getOpenTodos: m.getOpenTodos,
-    getDoneTodos: m.getDoneTodos,
-    doneStats: m.doneStats,
-    groupTodos: (open: { due_on: string | null }[], t: string) => ({
-      overdue: open.filter((x) => x.due_on && x.due_on < t),
-      today: open.filter((x) => x.due_on === t),
-      week: [],
-      later: [],
-      someday: open.filter((x) => !x.due_on),
-    }),
-  };
-});
+vi.mock('@/lib/todo', () => ({
+  getOpenTodos: m.getOpenTodos,
+  getDoneTodos: m.getDoneTodos,
+  doneStats: m.doneStats,
+}));
 vi.mock('@/lib/members', () => ({ getMembersCached: m.getMembersCached }));
 vi.mock('@/lib/month', async (orig) => ({
   ...(await orig<typeof import('@/lib/month')>()),
@@ -49,14 +39,12 @@ import { render, screen } from '@testing-library/react';
 type Props = Record<string, unknown>;
 const props = (el: unknown) => (el as ReactElement<Props>).props;
 
-const row = (id: number, due: string | null) => ({ id, title: `t${id}`, due_on: due });
+const row = (id: number) => ({ id, title: `t${id}` });
 
 beforeEach(() => {
   m.user = 'me';
-  m.getOpenTodos
-    .mockReset()
-    .mockResolvedValue([row(1, '2026-11-26'), row(2, '2026-11-28'), row(3, null)]);
-  m.getDoneTodos.mockReset().mockResolvedValue({ rows: [row(9, null)], hasMore: false });
+  m.getOpenTodos.mockReset().mockResolvedValue([row(1), row(2), row(3)]);
+  m.getDoneTodos.mockReset().mockResolvedValue({ rows: [row(9)], hasMore: false });
   m.doneStats.mockReset().mockResolvedValue({ total: 3, byMember: { me: 2, you: 1 } });
   m.getMembersCached.mockReset().mockResolvedValue([
     { kakao_id: 'me', name: '가람', hue: 0, sort_order: 10 },
@@ -75,12 +63,11 @@ describe('/todo', () => {
     );
   });
 
-  it('groups open todos for today and passes members without sort order', async () => {
+  it('passes open todos as one list and members without sort order', async () => {
     const p = props(await TodoPage({ searchParams: Promise.resolve({}) }));
     expect(p.me).toBe('me');
-    expect(p.today).toBe('2026-11-28');
     expect(p.who).toBeNull();
-    expect((p.groups as { overdue: unknown[] }).overdue).toHaveLength(1);
+    expect(p.open).toEqual([row(1), row(2), row(3)]);
     expect(p.members).toEqual([
       { kakao_id: 'me', name: '가람', hue: 0 },
       { kakao_id: 'you', name: '나래', hue: 1 },
@@ -149,11 +136,7 @@ describe('todo area shell pieces', () => {
         { kakao_id: 'you', name: '나래', hue: 1 },
       ],
       me: 'me',
-      open: [
-        { title: 't1', due_on: '2026-11-26', repeat_rule: undefined },
-        { title: 't2', due_on: '2026-11-28', repeat_rule: undefined },
-        { title: 't3', due_on: null, repeat_rule: undefined },
-      ],
+      open: [{ title: 't1' }, { title: 't2' }, { title: 't3' }],
     });
   });
 

@@ -139,13 +139,8 @@
 .todo-week b {
   color: var(--ink);
 }
-.todo .ui-section-head h2 {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
 
-/* ── 할 일 시트 - 키보드 위에 칸이 다 보이게 한 줄씩 낮게 ── */
+/* ── 할 일 시트 - 키보드 위에 칸이 다 보이게 낮게 ── */
 .todo-sheet .ui-sheet-body {
   padding-top: 4px;
 }
@@ -222,14 +217,6 @@
 .todo-pick.is-on {
   background: var(--ink);
   color: #fff;
-}
-/* 네이티브 달력만 빌린다. 칸은 보이지 않는다 */
-.todo-date {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-  pointer-events: none;
 }
 .todo-memo {
   width: 100%;

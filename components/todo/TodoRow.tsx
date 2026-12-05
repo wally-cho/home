@@ -1,13 +1,6 @@
 import type { TodoRow as Todo } from '@/lib/todo';
 import { CHECK } from '../ui/icons';
-import {
-  dueLabel,
-  personColor,
-  personLabel,
-  repeatLabel,
-  sharedColor,
-  type Member,
-} from './format';
+import { personColor, personLabel, sharedColor, type Member } from './format';
 
 /** 사람 점. 담당이 `같이`면 두 사람 색 반반 */
 export function PersonDot({ id, members }: { id: string | null; members: Member[] }) {
@@ -24,15 +17,13 @@ const MEMO = <path d="M5 4h14v16H5zM8 9h8M8 13h5" />;
 
 /**
  * 할 일 한 줄. **원만 체크다** - 줄의 나머지는 편집 시트를 연다. 동작이 하나씩이다.
- * 둘째 줄은 `사람 · 기한 · 반복`, 비면 없다. 메모가 있으면 작은 아이콘만(내용은 시트에서).
+ * 둘째 줄은 사람, 비면 없다. 메모가 있으면 작은 아이콘만(내용은 시트에서).
  */
 export function TodoItemRow({
   todo,
   members,
   me,
-  today,
   showPerson = true,
-  showDue = true,
   done = false,
   sub,
   checked,
@@ -44,11 +35,8 @@ export function TodoItemRow({
   todo: Todo;
   members: Member[];
   me: string | null;
-  today: string;
   /** 필터로 한 사람만 보고 있으면 사람 표시를 뺀다 - 다 같은 사람이다 */
   showPerson?: boolean;
-  /** 오늘 묶음은 기한을 쓰지 않는다 - 머리가 말한다 */
-  showDue?: boolean;
   /** 끝낸 일 - 채운 원(누르면 다시 열기), 취소선 없음 */
   done?: boolean;
   /** 둘째 줄을 통째로 정한다(끝낸 일의 `나래가 끝냄 · 09:12`) */
@@ -59,8 +47,6 @@ export function TodoItemRow({
   onCheck: () => void;
   onOpen: () => void;
 }) {
-  const due = showDue ? dueLabel(todo.due_on, today) : null;
-  const repeat = repeatLabel(todo.repeat_rule);
   const bits: React.ReactNode[] = [];
   if (sub) bits.push(sub);
   else {
@@ -71,13 +57,6 @@ export function TodoItemRow({
           {personLabel(todo.assignee, me, members)}
         </span>,
       );
-    if (due)
-      bits.push(
-        <span key="d" className={due.overdue ? 'neg' : undefined}>
-          {due.text}
-        </span>,
-      );
-    if (repeat) bits.push(<span key="r">↻ {repeat}</span>);
   }
   const filled = done || checked;
   const cls =

@@ -15,7 +15,7 @@ import type { TodoRow } from '@/lib/todo';
 import { useRegisterQuick } from '../shell/quick';
 import { useToast } from '../ui/Toast';
 import { TodoSheet, type OpenBrief, type TodoDraft } from './TodoSheet';
-import type { Member, RepeatRule } from './format';
+import type { Member } from './format';
 
 /** 영역 표의 `TODO.quick.sheet`. 허브와 할 일의 `[+]`가 이 키로 연다 */
 export const TODO_SHEET = TODO.quick!.sheet;
@@ -56,14 +56,12 @@ export function useReportAssignee(a: string | null | undefined) {
   }, [reportAssignee, a]);
 }
 
-/** 새 할 일의 기본값: 같이 · 기한 없음 · 반복 없음(제목만 치고 저장하는 가장 짧은 길) */
+/** 새 할 일의 기본값: 같이(제목만 치고 저장하는 가장 짧은 길) */
 const blank = (a: string | null | undefined): TodoDraft => ({
   id: null,
   title: '',
   memo: '',
   assignee: a ?? null,
-  due: null,
-  repeat: null,
   done: false,
 });
 
@@ -119,8 +117,6 @@ export function TodoProvider({
       title: t.title,
       memo: t.memo ?? '',
       assignee: t.assignee,
-      due: t.due_on,
-      repeat: (t.repeat_rule as RepeatRule | null) ?? null,
       done: !!t.done_at,
     });
   }, []);

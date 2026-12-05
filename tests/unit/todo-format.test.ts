@@ -2,20 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   PERSON_COLORS,
   addDays,
-  daysBetween,
   doneByLabel,
   doneDayLabel,
-  dueLabel,
   kstOfUtc,
-  monthDay,
   mondayOf,
   personColor,
   personLabel,
-  repeatLabel,
-  rulesFor,
   sharedColor,
-  shortDate,
-  weekendOf,
   whoFromParam,
   whoToParam,
 } from '@/components/todo/format';
@@ -51,33 +44,14 @@ describe('people', () => {
 
 describe('dates', () => {
   // 2026-11-28은 토요일이다
-  it('adds days across month ends and counts days between', () => {
+  it('adds days across month ends', () => {
     expect(addDays('2026-11-30', 1)).toBe('2026-12-01');
-    expect(daysBetween('2026-11-26', '2026-11-28')).toBe(2);
   });
 
-  it('writes short dates and Mondays', () => {
-    expect(shortDate('2026-12-20')).toBe('12/20 (일)');
+  it('finds Mondays', () => {
     expect(mondayOf('2026-11-28')).toBe('2026-11-23');
     expect(mondayOf('2026-11-23')).toBe('2026-11-23');
     expect(mondayOf('2026-11-29')).toBe('2026-11-23');
-  });
-
-  it('takes this Saturday as the weekend, or today on a weekend', () => {
-    expect(weekendOf('2026-11-25')).toBe('2026-11-28');
-    expect(weekendOf('2026-11-28')).toBe('2026-11-28');
-    expect(weekendOf('2026-11-29')).toBe('2026-11-29');
-  });
-
-  it('labels due dates by group', () => {
-    const t = '2026-11-28';
-    expect(dueLabel(null, t)).toBeNull();
-    expect(dueLabel('2026-11-26', t)).toEqual({ text: '2일 지남', overdue: true });
-    expect(dueLabel(t, t)).toBeNull();
-    // 내일은 시트의 칩과 같은 이름
-    expect(dueLabel('2026-11-29', t)).toEqual({ text: '내일', overdue: false });
-    expect(dueLabel('2026-12-01', t)).toEqual({ text: '화요일', overdue: false });
-    expect(dueLabel('2026-12-20', t)).toEqual({ text: '12/20 (일)', overdue: false });
   });
 
   it('turns UTC done times into KST day and time', () => {
@@ -89,23 +63,6 @@ describe('dates', () => {
     expect(doneDayLabel('2026-11-28', '2026-11-28')).toBe('오늘');
     expect(doneDayLabel('2026-11-27', '2026-11-28')).toBe('어제');
     expect(doneDayLabel('2026-11-24', '2026-11-28')).toBe('11월 24일 (화)');
-  });
-});
-
-describe('repeat', () => {
-  it('labels the three rules only', () => {
-    expect(repeatLabel(null)).toBeNull();
-    expect(repeatLabel('daily')).toBe('매일');
-    expect(repeatLabel('weekly:4')).toBe('매주 목');
-    expect(repeatLabel('monthly:15')).toBe('매달 15일');
-    expect(repeatLabel('monthly:32')).toBe('매달 말일');
-    expect(repeatLabel('yearly:1')).toBeNull();
-  });
-
-  it('takes the weekday and day from the due date, last day as 32', () => {
-    expect(rulesFor('2026-11-26')).toEqual({ weekly: 'weekly:4', monthly: 'monthly:26' });
-    expect(rulesFor('2026-11-30')).toEqual({ weekly: 'weekly:1', monthly: 'monthly:32' });
-    expect(rulesFor('2026-02-28')).toEqual({ weekly: 'weekly:6', monthly: 'monthly:32' });
   });
 });
 
@@ -129,11 +86,10 @@ describe('who aliases and shared dot', () => {
     expect(whoFromParam('222', '111', ms)).toBeNull();
     expect(whoFromParam(undefined, '111', ms)).toBeNull();
   });
-  it('splits the shared dot by the two colors and writes month/day', () => {
+  it('splits the shared dot by the two colors', () => {
     expect(sharedColor(ms)).toBe(
       `linear-gradient(90deg, ${personColor(0)} 50%, ${personColor(1)} 50%)`,
     );
     expect(sharedColor([])).toBe(sharedColor(ms));
-    expect(monthDay('2026-11-08')).toBe('11/8');
   });
 });

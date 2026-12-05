@@ -9,7 +9,6 @@ import { disconnectSource, upsertSource } from './calendar';
 import { getLoanSchedule } from './loans';
 import { allowedIds, MEMBER_NAME_MAX, writeMember } from './members';
 import { PERSON_COLORS } from './people';
-import { today } from './month';
 import {
   addTodoRow,
   completeTodoRow,
@@ -522,15 +521,13 @@ type TodoFields = {
   memo?: string | null;
   /** 카카오 회원번호. null = 같이 */
   assignee?: string | null;
-  dueOn?: string | null;
-  repeatRule?: string | null;
 };
 
-/** 할 일을 넣는다. 제목만 있으면 `같이 · 기한 없음`으로 들어간다. 새 id를 돌려준다 */
+/** 할 일을 넣는다. 제목만 있으면 `같이`로 들어간다. 새 id를 돌려준다 */
 export async function addTodo(input: TodoFields) {
   const who = await requireUser();
   return run(async () => {
-    const t = parseTodoInput(input, allowedIds(), today().ymd);
+    const t = parseTodoInput(input, allowedIds());
     const id = await transaction((tx) => addTodoRow(tx, who, t));
     refreshTodo();
     return { id };
@@ -541,34 +538,27 @@ export async function updateTodo(input: TodoFields & { id: number }) {
   await requireUser();
   return run(async () => {
     const id = parseId(input.id, '할 일');
-    const t = parseTodoInput(input, allowedIds(), today().ymd);
+    const t = parseTodoInput(input, allowedIds());
     await transaction((tx) => updateTodoRow(tx, id, t));
     refreshTodo();
   });
 }
 
 /**
- * 끝낸다. 반복이면 다음 회차를 같은 트랜잭션에서 만든다(lib/todo.ts의 nextDue).
- * `{ nextId, nextDue, alreadyDone }`를 돌려준다 - 토스트 `분리수거 끝 · 다음 12/5 (목)`가 nextDue를
- * 쓴다. alreadyDone이면(상대가 먼저 끝냈다) 아무것도 안 바뀌었으니 되돌리기를 띄우지 않는다.
- * 5초 되돌리기는 reopenTodo를 부른다.
+ * 끝낸다. `{ alreadyDone }`을 돌려준다 - true면(상대가 먼저 끝냈다) 아무것도 안 바뀌었으니
+ * 되돌리기를 띄우지 않는다. 5초 되돌리기는 reopenTodo를 부른다.
  */
 export async function completeTodo(id: number) {
   const who = await requireUser();
   return run(async () => {
     const todoId = parseId(id, '할 일');
-    const out = await transaction((tx) => completeTodoRow(tx, todoId, who, today().ymd));
+    const out = await transaction((tx) => completeTodoRow(tx, todoId, who));
     refreshTodo();
     return out;
   });
 }
 
-/**
- * 다시 연다. `{ repeatMoved, prevDoneAt, prevDoneBy }`를 돌려준다. 뒤의 둘은 되돌리기가
- * recompleteTodo에 그대로 넘긴다. - 다음 회차를 이미 손댔으면 원래 줄은 반복 없이 열리고
- * true다(토스트 `다시 열었습니다 · 반복은 다음 회차에 있습니다`). 손대지 않았으면 그 회차를 지우고
- * 원래 줄을 반복째 연다. 이유는 lib/todo.ts의 reopenTodoRow
- */
+/** 다시 연다. `{ prevDoneAt, prevDoneBy }`를 돌려준다 - 되돌리기가 recompleteTodo에 그대로 넘긴다 */
 export async function reopenTodo(id: number) {
   await requireUser();
   return run(async () => {
@@ -581,8 +571,7 @@ export async function reopenTodo(id: number) {
 
 /**
  * '다시 열기'의 되돌리기. reopenTodo가 돌려준 `prevDoneAt`·`prevDoneBy`를 넘기면 원래 끝낸
- * 시각과 사람을 그대로 되살린다(새로 끝낸 것으로 바꾸지 않는다). 반복이 원래 줄에 남아 있었으면
- * 다음 회차를 다시 만든다. `{ nextId, nextDue }`를 돌려준다.
+ * 시각과 사람을 그대로 되살린다(새로 끝낸 것으로 바꾸지 않는다).
  */
 export async function recompleteTodo(id: number, prev: { doneAt: string; doneBy: string }) {
   await requireUser();
@@ -596,11 +585,8 @@ export async function recompleteTodo(id: number, prev: { doneAt: string; doneBy:
     if (typeof doneBy !== 'string' || !/^[0-9A-Za-z_-]{1,32}$/.test(doneBy)) {
       throw new InputError('되돌릴 수 없습니다');
     }
-    const out = await transaction((tx) =>
-      recompleteTodoRow(tx, todoId, { doneAt, doneBy }, today().ymd),
-    );
+    await transaction((tx) => recompleteTodoRow(tx, todoId, { doneAt, doneBy }));
     refreshTodo();
-    return out;
   });
 }
 
@@ -776,7 +762,9 @@ export async function saveLink(url: string) {
     // 사설·메타데이터 IP나 localhost류로 가는 주소는 저장하지도 않는다(리디렉션으로 가도 같다)
     if (got.blocked) throw new InputError('이 주소는 저장할 수 없습니다');
     const title = got.title ?? href;
-    const out = await transaction((tx) => saveLinkRow(tx, who, href, [...title].slice(0, 200).join('')));
+    const out = await transaction((tx) =>
+      saveLinkRow(tx, who, href, [...title].slice(0, 200).join('')),
+    );
     refreshReading();
     return out;
   });
@@ -809,7 +797,8 @@ export async function savePushSubscription(sub: unknown, label?: string) {
 export async function deletePushSubscription(endpoint: string) {
   const who = await requireUser();
   return run(async () => {
-    if (typeof endpoint !== 'string' || endpoint.length > 1024) throw new InputError('잘못된 구독입니다');
+    if (typeof endpoint !== 'string' || endpoint.length > 1024)
+      throw new InputError('잘못된 구독입니다');
     await removePushSubscription(db, who, endpoint);
     // 다시 그리지 않는다 - 설정 화면은 이 기기 상태를 클라이언트에서 정한다
   });
@@ -842,13 +831,17 @@ export async function sendTestPush(endpoint?: string) {
     if (endpoint !== undefined && (typeof endpoint !== 'string' || endpoint.length > 1024)) {
       throw new InputError('잘못된 구독입니다');
     }
-    if ((await deviceCount(who, endpoint)) === 0) throw new InputError('알림을 받을 기기가 없습니다');
+    if ((await deviceCount(who, endpoint)) === 0)
+      throw new InputError('알림을 받을 기기가 없습니다');
     const r = await sendToPerson(
       who,
       { title: '테스트 알림', body: '알림이 잘 도착했습니다', url: '/settings', tag: 'test' },
       { ttl: 60, endpoint },
     );
-    if (r.sent === 0) throw new InputError(r.gone ? '구독이 만료됐습니다. 알림을 다시 켜 주세요' : '보내지 못했습니다');
+    if (r.sent === 0)
+      throw new InputError(
+        r.gone ? '구독이 만료됐습니다. 알림을 다시 켜 주세요' : '보내지 못했습니다',
+      );
     return { sent: r.sent };
   });
 }

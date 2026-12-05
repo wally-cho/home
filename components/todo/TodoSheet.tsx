@@ -10,21 +10,9 @@ import {
   updateTodo,
 } from '@/lib/actions';
 import { unwrap } from '@/lib/result';
-import { today as todayKst } from '@/lib/month';
 import { Sheet } from '../ui/Sheet';
 import { useToast } from '../ui/Toast';
-import {
-  addDays,
-  personColor,
-  personLabel,
-  repeatLabel,
-  rulesFor,
-  sharedColor,
-  shortDate,
-  weekendOf,
-  type Member,
-  type RepeatRule,
-} from './format';
+import { personColor, personLabel, sharedColor, type Member } from './format';
 
 export interface TodoDraft {
   id: number | null;
@@ -32,8 +20,6 @@ export interface TodoDraft {
   memo: string;
   /** 카카오 회원번호. null = 같이 */
   assignee: string | null;
-  due: string | null;
-  repeat: RepeatRule | null;
   /** 끝낸 일을 연 것이면 버튼 줄이 `다시 열기` */
   done: boolean;
 }
@@ -43,19 +29,16 @@ function Pick({
   on,
   onClick,
   children,
-  label,
 }: {
   on: boolean;
   onClick: () => void;
   children: React.ReactNode;
-  label?: string;
 }) {
   return (
     <button
       type="button"
       role="radio"
       aria-checked={on}
-      aria-label={label}
       className={'todo-pick' + (on ? ' is-on' : '')}
       onClick={onClick}
     >
@@ -66,16 +49,11 @@ function Pick({
 
 /**
  * 할 일 추가·편집 시트. 제목만 치고 키보드의 완료를 누르면 저장 - 허브에서 2탭이다.
- * 키보드가 올라온 채로 칸이 다 보이게 한 줄씩 낮게 둔다(담당·기한·반복 각 44px).
- *
- * 반복의 요일·날짜는 기한에서 가져온다. 기한 없이 반복을 고르면 기한을 오늘로 채운다 -
- * 반복에는 기준일이 필요하다.
+ * 키보드가 올라온 채로 칸이 다 보이게 담당 한 줄(44px)만 둔다.
  */
 /** 열린 할 일 한 줄의 요약 - 같은 제목이 이미 있는지 알릴 때 쓴다 */
 export interface OpenBrief {
   title: string;
-  due_on: string | null;
-  repeat_rule: string | null;
 }
 
 export function TodoSheet({
@@ -107,7 +85,6 @@ export function TodoSheet({
   const inFlight = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [memoOpen, setMemoOpen] = useState(!!draft?.memo);
-  const dateInput = useRef<HTMLInputElement>(null);
   const titleId = 'todo-sheet-title';
 
   // 새로 열릴 때마다 시트 안의 상태를 비운다
@@ -130,7 +107,6 @@ export function TodoSheet({
   const close = () => setDraft(null);
   if (!draft) return <Sheet open={false} onClose={close} />;
 
-  const t = todayKst().ymd;
   const editing = draft.id !== null;
   const patch = (p: Partial<TodoDraft> | ((d: TodoDraft) => Partial<TodoDraft>)) => {
     const d = latest.current;
@@ -140,40 +116,10 @@ export function TodoSheet({
     setDraft(next);
   };
 
-  // 기한 칩: 오늘·내일·주말과 같은 날이면 그 칩(앞의 칩이 이긴다), 아니면 `날짜`
-  const fixed = [
-    { key: 'today', label: '오늘', ymd: t },
-    { key: 'tomorrow', label: '내일', ymd: addDays(t, 1) },
-    { key: 'weekend', label: '주말', ymd: weekendOf(t) },
-  ];
-  const dueKey = !draft.due ? 'none' : (fixed.find((f) => f.ymd === draft.due)?.key ?? 'date');
-
-  const setDue = (due: string | null) =>
-    patch((d) => {
-      if (!due) return { due: null, repeat: null };
-      // 반복이 있으면 바뀐 기한의 요일·날짜를 따라간다
-      if (!d.repeat || d.repeat === 'daily') return { due };
-      const r = rulesFor(due);
-      return { due, repeat: d.repeat.startsWith('weekly') ? r.weekly : r.monthly };
-    });
-
-  const base = draft.due ?? t;
-  const rules = rulesFor(base);
-  // 규칙은 누르는 순간의 기한에서 만든다(같은 렌더에 기한을 먼저 바꿨어도 따라간다)
-  const setRepeat = (kind: 'daily' | 'weekly' | 'monthly' | null) =>
-    patch((d) => {
-      if (!kind) return { repeat: null };
-      const due = d.due ?? t;
-      const r = rulesFor(due);
-      return { due, repeat: kind === 'daily' ? 'daily' : kind === 'weekly' ? r.weekly : r.monthly };
-    });
-
   const fields = () => ({
     title: draft.title.trim(),
     memo: draft.memo.trim() || null,
     assignee: draft.assignee,
-    dueOn: draft.due,
-    repeatRule: draft.repeat,
   });
 
   const save = async () => {
@@ -241,7 +187,7 @@ export function TodoSheet({
       const { prevDoneAt: doneAt, prevDoneBy: doneBy } = res;
       // 되돌리기는 새로 끝내는 것이 아니라 원래 끝낸 시각·사람을 되살린다
       toast(
-        res.repeatMoved ? '다시 열었습니다 · 반복은 다음 회차에 있습니다' : '다시 열었습니다',
+        '다시 열었습니다',
         doneAt && doneBy
           ? async () => {
               try {
@@ -262,7 +208,6 @@ export function TodoSheet({
 
   const typed = draft.title.trim();
   const dup = !editing && typed ? open.find((o) => o.title.trim() === typed) : undefined;
-  const dupRepeat = dup ? repeatLabel(dup.repeat_rule) : null;
 
   const people = [
     ...members.filter((m) => m.kakao_id === me),
@@ -317,7 +262,7 @@ export function TodoSheet({
         placeholder="할 일"
         aria-label="할 일"
         enterKeyHint="done"
-        // 새 일은 바로 친다. 고칠 때는 대개 기한·담당을 바꾸러 온다 - 키보드가 칸을 가린다
+        // 새 일은 바로 친다. 고칠 때는 대개 담당을 바꾸러 온다 - 키보드가 칸을 가린다
         data-autofocus={editing ? undefined : true}
         onChange={(e) => patch({ title: e.target.value })}
         onKeyDown={(e) => {
@@ -329,9 +274,7 @@ export function TodoSheet({
       />
       {dup && (
         <p className="todo-dup" role="status">
-          <span className="todo-bit">이미 있음</span>
-          {dup.due_on && <span className="todo-bit">{shortDate(dup.due_on)}</span>}
-          {dupRepeat && <span className="todo-bit">↻ {dupRepeat}</span>}
+          이미 있음
         </p>
       )}
 
@@ -359,66 +302,6 @@ export function TodoSheet({
               aria-hidden="true"
             />
             같이
-          </Pick>
-        </div>
-      </div>
-
-      <div className="todo-row" role="radiogroup" aria-label="기한">
-        <span className="todo-k">기한</span>
-        <div className="todo-picks">
-          <Pick on={dueKey === 'none'} onClick={() => setDue(null)}>
-            없음
-          </Pick>
-          {fixed.map((f) => (
-            <Pick key={f.key} on={dueKey === f.key} onClick={() => setDue(f.ymd)}>
-              {f.label}
-            </Pick>
-          ))}
-          <Pick
-            on={dueKey === 'date'}
-            label={dueKey === 'date' ? `날짜 ${shortDate(draft.due!)}` : '날짜 고르기'}
-            onClick={() => {
-              const el = dateInput.current;
-              if (!el) return;
-              if (typeof el.showPicker === 'function') {
-                try {
-                  el.showPicker();
-                  return;
-                } catch {
-                  /* 사용자 동작 밖이면 막힌다 - 아래로 */
-                }
-              }
-              el.click();
-            }}
-          >
-            {dueKey === 'date' ? shortDate(draft.due!) : '날짜'}
-          </Pick>
-          <input
-            ref={dateInput}
-            type="date"
-            className="todo-date"
-            tabIndex={-1}
-            aria-hidden="true"
-            value={draft.due ?? ''}
-            onChange={(e) => setDue(e.target.value || null)}
-          />
-        </div>
-      </div>
-
-      <div className="todo-row" role="radiogroup" aria-label="반복">
-        <span className="todo-k">반복</span>
-        <div className="todo-picks">
-          <Pick on={!draft.repeat} onClick={() => setRepeat(null)}>
-            없음
-          </Pick>
-          <Pick on={draft.repeat === 'daily'} onClick={() => setRepeat('daily')}>
-            매일
-          </Pick>
-          <Pick on={!!draft.repeat?.startsWith('weekly')} onClick={() => setRepeat('weekly')}>
-            {repeatLabel(rules.weekly)}
-          </Pick>
-          <Pick on={!!draft.repeat?.startsWith('monthly')} onClick={() => setRepeat('monthly')}>
-            {repeatLabel(rules.monthly)}
           </Pick>
         </div>
       </div>
