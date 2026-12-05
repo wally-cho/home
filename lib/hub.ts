@@ -127,28 +127,16 @@ interface TodayEvent {
 const hm = (time: string | null) => (time ? time.slice(0, 5) : null);
 const label = (e: TodayEvent) => `${hm(e.starts_at) ?? '종일'} ${e.title}`;
 
-/** '3시간 전'. 한 시간이 안 됐으면 null - 굳이 말할 만큼 오래되지 않았다 */
-function agoOf(syncedAt: string, now: Date): string | null {
-  const min = Math.floor(
-    (now.getTime() - new Date(`${syncedAt.replace(' ', 'T')}Z`).getTime()) / 60000,
-  );
-  if (min < 60) return null;
-  if (min < 60 * 24) return `${Math.floor(min / 60)}시간 전`;
-  return `${Math.floor(min / 60 / 24)}일 전`;
-}
-
 /**
  * 일정 카드. 동기화를 돌리지 않는다 - 지금 DB에 있는 것만 읽는다.
  *   큰 줄  `오늘 일정 2건` / `오늘 일정 없음`(muted) / 연결 없음 `캘린더를 연결하세요`(muted)
  *   보조 1 오늘 남은 일정 최대 둘 `10:30 치과 · 종일 친구 결혼식`.
  *          오늘 것이 다 끝났으면 다음 일정 `다음: 12/2 19:00 저녁 약속`
- *   보조 2 가져온 지 한 시간을 넘었으면 `3시간 전 기준`
  *   경고   끊긴 소스가 있으면 `나래 연결 끊김`
  */
 export const scheduleSummary: Summarizer = async (ctx = {}) => {
   const d = ctx.db ?? db;
-  const now = ctx.now ?? new Date();
-  const t = kst(now);
+  const t = kst(ctx.now ?? new Date());
 
   const sources = await getSources(d);
   if (sources.length === 0) {
@@ -192,127 +180,79 @@ export const scheduleSummary: Summarizer = async (ctx = {}) => {
     const [, m, dd] = next.starts_on.split('-').map(Number);
     lines.push(`다음: ${m}/${dd} ${label(next)}`);
   }
-  const synced = sources
-    .filter((s) => s.status !== 'disconnected' && s.synced_at)
-    .map((s) => s.synced_at as string)
-    .sort()[0];
-  const ago = synced ? agoOf(synced, now) : null;
-  if (ago) lines.push(`${ago} 기준`);
-
   const cut = sources.filter((s) => s.status === 'disconnected');
   const alert = cut.length ? `${cut.map((s) => s.owner).join('·')} 연결 끊김` : undefined;
 
   const base = todays.length
     ? { headline: `오늘 일정 ${todays.length}건`, tone: 'ok' as const }
     : { headline: '오늘 일정 없음', tone: 'muted' as const };
-  return { ...base, lines: lines.slice(0, 2), ...(alert ? { alert } : {}) };
+  return { ...base, lines: lines.slice(0, 1), ...(alert ? { alert } : {}) };
 };
-
-const DOW_LONG = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
-const DOW_SHORT = ['일', '월', '화', '수', '목', '금', '토'];
-
-/** 다가오는 날의 이름. 이번 주(내일 ~ +6)는 `토요일`, 그 뒤는 `12/20 (일)` - 요약 화면과 같다 */
-function dayLabel(ymd: string, todayYmd: string): string {
-  const t = new Date(`${ymd}T00:00:00Z`);
-  const days = Math.round((t.getTime() - new Date(`${todayYmd}T00:00:00Z`).getTime()) / 86400000);
-  if (days === 1) return '내일';
-  if (days <= 6) return DOW_LONG[t.getUTCDay()];
-  return `${t.getUTCMonth() + 1}/${t.getUTCDate()} (${DOW_SHORT[t.getUTCDay()]})`;
-}
 
 /**
  * 할 일 카드. 읽기만 한다. 개수는 **둘 다의 것**이다 - 허브는 집 전체의 지금을 보여준다.
+ * **기한과 상관없이 남은 할 일 전부를 센다.** 기한이 오늘·지난 것만 세던 때는 기한 없는 할 일
+ * (추가의 기본값)이 허브에 한 번도 나오지 않았다.
  *
- *   밀린 일이 있음   `밀린 일 2건`(neg) · 보조 `오늘 3건` / 밀린 것과 오늘 것 중 앞의 제목 둘
- *   오늘 할 일 있음  `오늘 할 일 3건`(ok) · 보조 제목 둘 / `나 1 · 나래 1 · 같이 1`
- *   오늘은 없고 다가오는 것  `오늘 할 일 없음`(muted) · 보조 `다음: 토요일 장보기`
- *   하나도 없음      `할 일 없음`(muted)
+ *   남은 것이 있음  `남은 할 일 5건`(ok) · 보조 앞의 제목 둘 / `나 1 · 나래 1 · 같이 3`
+ *                   밀린 것이 있으면 경고 `밀린 일 2건`(경고가 있으면 화면은 보조 줄을 하나만 그린다)
+ *   하나도 없음     `할 일 없음`(muted)
  *
+ * 제목 순서는 기한 순이고 기한 없는 것이 뒤다(밀린 것이 먼저 보인다).
  * 사람 나눔은 보는 사람(`ctx.viewer`)을 `나`로 부른다. 모르면 구성원 이름으로 부른다.
  */
 export const todoSummary: Summarizer = async (ctx = {}) => {
   const d = ctx.db ?? db;
   const t = kst(ctx.now ?? new Date());
-  const [counts, due, next, members] = await Promise.all([
+  const [counts, open, members] = await Promise.all([
     todoCounts(t.ymd, d),
-    // 밀린 것과 오늘 것. 기한 순(밀린 것이 먼저)
-    d.query<{ title: string; assignee: string | null; due_on: string }>(
-      `SELECT title, assignee, due_on FROM todo
-        WHERE book_id = ? AND deleted_at IS NULL AND done_at IS NULL AND due_on <= ?
-        ORDER BY due_on, id`,
-      [BOOK_ID, t.ymd],
-    ),
-    d.queryOne<{ title: string; due_on: string }>(
-      `SELECT title, due_on FROM todo
-        WHERE book_id = ? AND deleted_at IS NULL AND done_at IS NULL AND due_on > ?
-        ORDER BY due_on, id LIMIT 1`,
-      [BOOK_ID, t.ymd],
+    d.query<{ title: string; assignee: string | null }>(
+      `SELECT title, assignee FROM todo
+        WHERE book_id = ? AND deleted_at IS NULL AND done_at IS NULL
+        ORDER BY due_on IS NULL, due_on, id`,
+      [BOOK_ID],
     ),
     memberRows(d),
   ]);
+  const base = { href: '/todo' };
+  if (open.length === 0) return { ...base, headline: '할 일 없음', tone: 'muted', lines: [] };
+
   const titles = clip(
-    due
+    open
       .slice(0, 2)
       .map((r) => r.title)
       .join(' · '),
     30,
   );
-  const base = { href: '/todo' };
-
-  if (counts.overdue) {
-    const lines = [counts.today ? `오늘 ${counts.today}건` : null, titles].filter(
-      (x): x is string => !!x,
-    );
-    return { ...base, headline: `밀린 일 ${counts.overdue}건`, tone: 'neg', lines };
+  // 사람 순서: 나 → 다른 구성원(구성원 sort_order 순) → 같이. 객체 키 순서에 기대지 않는다 -
+  // 회원번호는 숫자 문자열이라 JS가 키를 숫자 순으로 다시 늘어놓는다
+  const memberOrder = members.map((x) => x.kakao_id);
+  const names = Object.fromEntries(members.map((x) => [x.kakao_id, x.name]));
+  const who = new Map<string, { n: number; rank: number }>();
+  for (const r of open) {
+    const k =
+      r.assignee === null
+        ? '같이'
+        : r.assignee === ctx.viewer
+          ? '나'
+          : (names[r.assignee] ?? '구성원');
+    const rank =
+      r.assignee === null ? 1e6 : r.assignee === ctx.viewer ? -1 : memberOrder.indexOf(r.assignee);
+    who.set(k, { n: (who.get(k)?.n ?? 0) + 1, rank });
   }
-  if (counts.today) {
-    // 사람 순서: 나 → 다른 구성원(구성원 sort_order 순) → 같이. 객체 키 순서에 기대지 않는다 -
-    // 회원번호는 숫자 문자열이라 JS가 키를 숫자 순으로 다시 늘어놓는다
-    const memberOrder = members.map((x) => x.kakao_id);
-    const names = Object.fromEntries(members.map((x) => [x.kakao_id, x.name]));
-    const who = new Map<string, { n: number; rank: number }>();
-    for (const r of due.filter((x) => x.due_on === t.ymd)) {
-      const k =
-        r.assignee === null
-          ? '같이'
-          : r.assignee === ctx.viewer
-            ? '나'
-            : (names[r.assignee] ?? '구성원');
-      const rank =
-        r.assignee === null
-          ? 1e6
-          : r.assignee === ctx.viewer
-            ? -1
-            : memberOrder.indexOf(r.assignee);
-      who.set(k, { n: (who.get(k)?.n ?? 0) + 1, rank });
-    }
-    const split = clip(
-      [...who.entries()]
-        .sort((a, b) => a[1].rank - b[1].rank)
-        .map(([k, v]) => `${k} ${v.n}`)
-        .join(' · '),
-      30,
-    );
-    return {
-      ...base,
-      headline: `오늘 할 일 ${counts.today}건`,
-      tone: 'ok',
-      lines: [titles, split],
-    };
-  }
-  if (next) {
-    return {
-      ...base,
-      headline: '오늘 할 일 없음',
-      tone: 'muted',
-      lines: [clip(`다음: ${dayLabel(next.due_on, t.ymd)} ${next.title}`, 30)],
-    };
-  }
+  const split = clip(
+    [...who.entries()]
+      .sort((a, b) => a[1].rank - b[1].rank)
+      .map(([k, v]) => `${k} ${v.n}`)
+      .join(' · '),
+    30,
+  );
   return {
     ...base,
-    headline: counts.open ? '오늘 할 일 없음' : '할 일 없음',
-    tone: 'muted',
-    lines: [],
+    headline: `남은 할 일 ${open.length}건`,
+    tone: 'ok',
+    lines: [titles, split],
+    ...(counts.overdue ? { alert: `밀린 일 ${counts.overdue}건` } : {}),
   };
 };
 

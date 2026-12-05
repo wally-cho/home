@@ -645,7 +645,7 @@ describeDb('scheduleSummary', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('is muted with no event today and warns about a disconnected source and an old sync', async () => {
+  it('is muted with no event today, warns about a disconnected source, and never says how old the sync is', async () => {
     await source();
     await insertId(
       `INSERT INTO calendar_source (book_id, owner, provider, account, credential, color, sort_order, synced_at)
@@ -657,7 +657,8 @@ describeDb('scheduleSummary', () => {
     const r = await scheduleSummary();
     expect(r.headline).toBe('오늘 일정 없음');
     expect(r.tone).toBe('muted');
-    expect(r.lines).toContain('3시간 전 기준');
+    // 가져온 지 얼마나 됐는지(`3시간 전 기준`)는 허브에서 뺐다
+    expect(r.lines.join(' ')).not.toMatch(/기준/);
     expect(r.alert).toBe('나래 연결 끊김');
   });
 });

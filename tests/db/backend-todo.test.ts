@@ -166,8 +166,16 @@ describeDb('todo actions', () => {
 
   it('completes a one-off todo without creating another, and twice is a no-op', async () => {
     const { id } = unwrap(await A.addTodo({ title: '우체국', dueOn: '2026-11-28' }));
-    expect(unwrap(await A.completeTodo(id))).toEqual({ nextId: null, nextDue: null, alreadyDone: false });
-    expect(unwrap(await A.completeTodo(id))).toEqual({ nextId: null, nextDue: null, alreadyDone: true });
+    expect(unwrap(await A.completeTodo(id))).toEqual({
+      nextId: null,
+      nextDue: null,
+      alreadyDone: false,
+    });
+    expect(unwrap(await A.completeTodo(id))).toEqual({
+      nextId: null,
+      nextDue: null,
+      alreadyDone: true,
+    });
     expect(await todo(id)).toMatchObject({ done: 1, done_by: '111' });
     expect(await one(`SELECT COUNT(*) AS n FROM todo`)).toEqual({ n: 1 });
   });
@@ -289,7 +297,11 @@ describeDb('todo actions', () => {
       `INSERT INTO todo (book_id, title, repeat_rule, due_on) VALUES (2, '남의 일', 'daily', '2026-11-28')`,
     )) as unknown as { insertId: number };
     const id = Number(r.insertId);
-    expect(unwrap(await A.completeTodo(id))).toEqual({ nextId: null, nextDue: null, alreadyDone: false });
+    expect(unwrap(await A.completeTodo(id))).toEqual({
+      nextId: null,
+      nextDue: null,
+      alreadyDone: false,
+    });
     unwrap(await A.deleteTodo(id));
     unwrap(await A.updateTodo({ id, title: '바꿈' }));
     expect(await todo(id)).toMatchObject({ title: '남의 일', done: 0, deleted: 0 });
@@ -336,37 +348,38 @@ describeDb('todo reads and the hub card', () => {
     expect(await todoCounts('2026-11-28')).toEqual({ today: 2, overdue: 1, open: 5 });
   });
 
-  it('with something overdue says 밀린 일 N건 in red, then 오늘 N건 and the first titles', async () => {
+  it('counts every open todo regardless of due date, titles by due (no date last), and warns about overdue', async () => {
     await seed();
     const s = await todoSummary({ now: new Date('2026-11-28T03:00:00Z') });
     expect(s).toEqual({
-      headline: '밀린 일 1건',
-      tone: 'neg',
-      lines: ['오늘 2건', '밀린 일 · 오늘 일'],
+      headline: '남은 할 일 5건',
+      tone: 'ok',
+      lines: ['밀린 일 · 오늘 일', '같이 5'],
+      alert: '밀린 일 1건',
       href: '/todo',
     });
     expect(SUMMARIES.todo).toBe(todoSummary);
   });
 
-  it('with today items says 오늘 할 일 N건 with titles and the split by person, calling the viewer 나', async () => {
+  it('splits by person, calling the viewer 나', async () => {
     await getMembers();
     unwrap(await A.saveMemberName('222', '나래'));
-    unwrap(await A.addTodo({ title: '분리수거', dueOn: '2026-11-28' }));
-    unwrap(await A.addTodo({ title: '관리비 이체', dueOn: '2026-11-28', assignee: '222' }));
+    unwrap(await A.addTodo({ title: '분리수거' }));
+    unwrap(await A.addTodo({ title: '관리비 이체', dueOn: '2026-12-20', assignee: '222' }));
     unwrap(await A.addTodo({ title: '세탁소', dueOn: '2026-11-28', assignee: '111' }));
     const now = new Date('2026-11-28T03:00:00Z');
     expect(await todoSummary({ now, viewer: '111' })).toEqual({
-      headline: '오늘 할 일 3건',
+      headline: '남은 할 일 3건',
       tone: 'ok',
-      lines: ['분리수거 · 관리비 이체', '나 1 · 나래 1 · 같이 1'],
+      lines: ['세탁소 · 관리비 이체', '나 1 · 나래 1 · 같이 1'],
       href: '/todo',
     });
     // 보는 사람을 모르면 이름으로 부른다
     expect((await todoSummary({ now })).lines[1]).toBe('구성원 1 1 · 나래 1 · 같이 1');
   });
 
-  it('with nothing today names the next one, and says 할 일 없음 when empty', async () => {
-    const now = new Date('2026-11-28T03:00:00Z'); // 토
+  it('shows todos with no due date or a later one, and says 할 일 없음 when empty', async () => {
+    const now = new Date('2026-11-28T03:00:00Z');
     expect(await todoSummary({ now })).toEqual({
       headline: '할 일 없음',
       tone: 'muted',
@@ -374,17 +387,16 @@ describeDb('todo reads and the hub card', () => {
       href: '/todo',
     });
     unwrap(await A.addTodo({ title: '언젠가' }));
-    expect(await todoSummary({ now })).toMatchObject({ headline: '오늘 할 일 없음', lines: [] });
-    unwrap(await A.addTodo({ title: '자동차 검사', dueOn: '2026-12-20' }));
-    expect((await todoSummary({ now })).lines).toEqual(['다음: 12/20 (일) 자동차 검사']);
-    unwrap(await A.addTodo({ title: '장보기', dueOn: '2026-12-04' }));
-    expect((await todoSummary({ now })).lines).toEqual(['다음: 금요일 장보기']);
-    unwrap(await A.addTodo({ title: '우체국', dueOn: '2026-11-29' }));
     expect(await todoSummary({ now })).toMatchObject({
-      headline: '오늘 할 일 없음',
-      tone: 'muted',
-      lines: ['다음: 내일 우체국'],
+      headline: '남은 할 일 1건',
+      tone: 'ok',
+      lines: ['언젠가', '같이 1'],
     });
+    unwrap(await A.addTodo({ title: '자동차 검사', dueOn: '2026-12-20' }));
+    const s = await todoSummary({ now });
+    expect(s.headline).toBe('남은 할 일 2건');
+    expect(s.lines[0]).toBe('자동차 검사 · 언젠가');
+    expect(s.alert).toBeUndefined();
   });
 
   it('cuts long title lines at 30 characters', async () => {
@@ -397,10 +409,11 @@ describeDb('todo reads and the hub card', () => {
     expect(s.lines[0].endsWith('…')).toBe(true);
   });
 
-  it('uses the KST date: 23:30 UTC on the 27th is already the 28th in Seoul', async () => {
+  it('uses the KST date for overdue: 15:30 UTC on the 28th is already the 29th in Seoul', async () => {
     unwrap(await A.addTodo({ title: '오늘 일', dueOn: '2026-11-28' }));
-    expect((await todoSummary({ now: new Date('2026-11-27T15:30:00Z') })).headline).toBe(
-      '오늘 할 일 1건',
+    expect((await todoSummary({ now: new Date('2026-11-28T14:30:00Z') })).alert).toBeUndefined();
+    expect((await todoSummary({ now: new Date('2026-11-28T15:30:00Z') })).alert).toBe(
+      '밀린 일 1건',
     );
   });
 });
