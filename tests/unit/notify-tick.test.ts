@@ -160,7 +160,7 @@ describe('runTick', () => {
   });
 
   it('adds pending event sends to the count', async () => {
-    m.dispatchPending.mockResolvedValue(3);
+    m.dispatchPending.mockResolvedValueOnce(3);
     const t = await load();
     expect(await t.runTick(NOW)).toBe(5);
   });
@@ -182,18 +182,39 @@ describe('runTick', () => {
     expect(m.prefsForKind).not.toHaveBeenCalled();
   });
 
-  it('runs the hourly calendar sync first, even without VAPID keys, and keeps going when it throws', async () => {
+  it('syncs calendars even without VAPID keys, and only after the timed sends otherwise', async () => {
     m.vapid.mockReturnValue(null);
     let t = await load();
     await t.runTick(NOW);
     expect(m.syncCalendarsOnTick).toHaveBeenCalledWith(NOW);
+    expect(m.closeStale).not.toHaveBeenCalled();
 
     m.vapid.mockReturnValue({ publicKey: 'p', privateKey: 'k', subject: 'https://home.example.test' });
+    m.syncCalendarsOnTick.mockClear();
+    m.dispatchPending.mockResolvedValueOnce(0).mockResolvedValueOnce(1);
+    t = await load();
+    // 정해진 시각의 알림 2건 + 동기화가 넣은 새 일정 알림 1건(같은 틱의 두 번째 dispatchPending)
+    expect(await t.runTick(NOW)).toBe(3);
+    const syncAt = m.syncCalendarsOnTick.mock.invocationCallOrder[0];
+    expect(Math.max(...m.deliver.mock.invocationCallOrder)).toBeLessThan(syncAt);
+    expect(m.dispatchPending.mock.invocationCallOrder[1]).toBeGreaterThan(syncAt);
+  });
+
+  it('does not let a slow or failing calendar sync hold back the timed sends or throw', async () => {
+    let release!: () => void;
+    m.syncCalendarsOnTick.mockImplementationOnce(() => new Promise<void>((r) => (release = r)));
+    let t = await load();
+    const running = t.runTick(NOW);
+    await vi.waitFor(() => expect(m.syncCalendarsOnTick).toHaveBeenCalled());
+    // 동기화가 아직 바깥 응답을 기다리는 동안 알림은 이미 나갔다
+    expect(m.deliver).toHaveBeenCalledTimes(2);
+    release();
+    await running;
+
     m.syncCalendarsOnTick.mockRejectedValueOnce(new Error('구글 장애'));
     t = await load();
-    await t.runTick(NOW);
-    expect(m.closeStale).toHaveBeenCalled();
-    expect(m.dispatchPending).toHaveBeenCalled();
+    await expect(t.runTick(NOW)).resolves.toBe(2);
+    expect(m.pruneNotifications).toHaveBeenCalled();
   });
 });
 

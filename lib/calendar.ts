@@ -7,6 +7,7 @@ import { kindByKey } from './notify/kinds';
 import { enqueue } from './notify/outbox';
 import { prefsForKind } from './notify/prefs';
 import { dispatchAfter } from './notify/after';
+import { vapid } from './notify/push';
 
 /**
  * 일정 영역. 부부 각자의 캘린더를 끌어와 한 곳에서 본다.
@@ -206,8 +207,9 @@ export interface NewEvent {
  *
  * **새로 생긴 일정**(갈아끼우기 전에 없던 uid)을 돌려준다 - 새 일정 알림의 재료다. 소스 줄을 먼저
  * 잠가 읽으므로 둘이 겹쳐 돌아도 같은 일정을 두 번 새것으로 세지 않는다. 돌려주지 않는 경우:
- * 그 소스의 첫 동기화(전부 새것이다), 채운 해 창이 바뀐 동기화(창 밖에서 들어온 것이다),
- * 오늘(KST)보다 앞선 일정(지난 일을 알릴 이유가 없다).
+ * 그 소스의 첫 동기화(전부 새것이다), 오늘(KST)보다 앞선 일정(지난 일을 알릴 이유가 없다).
+ * 채운 해 창이 바뀐 동기화는 **옛 창과 새 창이 겹치는 기간만** 비교한다 - 다른 해를 한 번 본 뒤 정각
+ * 틱이 이번 해로 되돌릴 때 그 사이 새 일정이 묻히지 않게, 창 밖에서 들어온 것은 새것으로 세지 않게.
  */
 export async function replaceEvents(
   tx: Db,
@@ -221,8 +223,16 @@ export async function replaceEvents(
     `SELECT synced_at IS NOT NULL AS synced, synced_year FROM calendar_source WHERE id = ? FOR UPDATE`,
     [sourceId],
   );
+  // 옛 창(synced_year부터 두 해)과 새 창(year부터 두 해)이 겹치는 해
+  const overlap =
+    src && Number(src.synced) === 1 && src.synced_year
+      ? {
+          from: `${Math.max(Number(src.synced_year), Number(year))}-01-01`,
+          to: `${Math.min(Number(src.synced_year), Number(year)) + 1}-12-31`,
+        }
+      : null;
   const before =
-    src && Number(src.synced) === 1 && src.synced_year === year
+    overlap && overlap.from <= overlap.to
       ? new Set(
           (await tx.query<{ uid: string }>(`SELECT uid FROM calendar_event WHERE source_id = ?`, [sourceId])).map(
             (r) => r.uid,
@@ -261,10 +271,12 @@ export async function replaceEvents(
     [year, syncError, sourceId],
   );
 
-  if (!before) return [];
+  if (!before || !overlap) return [];
   const fresh = new Map<string, NewEvent>();
   for (const e of events) {
-    if (!before.has(e.uid) && e.starts_on >= todayYmd && !fresh.has(e.uid)) fresh.set(e.uid, e);
+    if (before.has(e.uid) || fresh.has(e.uid) || e.starts_on < todayYmd) continue;
+    if (e.starts_on < overlap.from || e.starts_on > overlap.to) continue;
+    fresh.set(e.uid, e);
   }
   return [...fresh.values()];
 }
@@ -302,7 +314,7 @@ export async function upsertSource(
     account: string | null;
     owner: string;
     credential: string;
-    /** 연결한 사람(카카오 회원번호). 주인 구성원을 정할 때 쓴다(`ownerKakaoOf`) */
+    /** 연결한 사람(카카오 회원번호). 이름이 맞는 구성원이 없을 때 주인이 된다(`memberNamed`) */
     by?: string | null;
   },
 ): Promise<number> {
@@ -315,18 +327,21 @@ export async function upsertSource(
         `SELECT id, owner FROM calendar_source WHERE book_id = ? AND provider = ? AND owner = ? FOR UPDATE`,
         [BOOK_ID, s.provider, s.owner],
       );
-  const kakaoId = await ownerKakaoOf(tx, existing?.owner ?? s.owner, s.by ?? null);
+  const named = await memberNamed(tx, existing?.owner ?? s.owner);
+  const by = s.by ?? null;
 
   if (existing) {
+    // 주인: 이름이 맞는 구성원 > 이미 적힌 주인 > 다시 연결한 사람. 재연결이 맞게 적힌 주인을 바꾸지 않는다
     await tx.execute(
       `UPDATE calendar_source
           SET credential = ?, account = ?, archived_at = NULL, sync_error = NULL, synced_at = NULL,
-              kakao_id = COALESCE(?, kakao_id)
+              kakao_id = COALESCE(?, kakao_id, ?)
         WHERE id = ?`,
-      [s.credential, s.account, kakaoId, existing.id],
+      [s.credential, s.account, named, by, existing.id],
     );
     return existing.id;
   }
+  const kakaoId = named ?? by;
 
   const n = await tx.queryOne<{ c: number }>(
     `SELECT COUNT(*) AS c FROM calendar_source WHERE book_id = ?`,
@@ -351,23 +366,25 @@ export async function upsertSource(
 }
 
 /**
- * 소스의 주인 구성원. 소스 이름(owner)과 같은 이름의 구성원이 있으면 그 사람, 없으면 연결한 사람.
- * 이름이 먼저인 것은 한 사람이 상대의 네이버를 대신 연결하는 일이 있어서다(이름 칸에 상대 이름을 넣는다)
+ * 소스 이름(owner)과 같은 이름의 구성원. 소스의 주인을 정할 때 연결한 사람보다 먼저 본다 - 한 사람이
+ * 상대의 네이버를 대신 연결하는 일이 있어서다(이름 칸에 상대 이름을 넣는다)
  */
-async function ownerKakaoOf(tx: Db, owner: string, by: string | null): Promise<string | null> {
-  const named = (await memberRows(tx)).find((r) => r.name === owner);
-  return named?.kakao_id ?? by;
+async function memberNamed(tx: Db, owner: string): Promise<string | null> {
+  return (await memberRows(tx)).find((r) => r.name === owner)?.kakao_id ?? null;
 }
 
 /* ── 구글에서 가져오기 ────────────────────────────────────── */
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const EVENTS_URL = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+/** 요청 하나의 시간 제한. 1분 틱이 매시 가져오므로 응답 없는 서버가 틱을 붙잡지 않게 */
+export const GOOGLE_TIMEOUT_MS = 10_000;
 
 /** refresh token으로 access token을 받는다. 이 토큰은 저장하지 않는다 - 한 번 쓰고 버린다 */
 async function accessTokenOf(refresh: string): Promise<string> {
   const res = await fetch(TOKEN_URL, {
     method: 'POST',
+    signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       client_id: process.env.GOOGLE_CLIENT_ID ?? '',
@@ -457,7 +474,10 @@ export async function syncSource(source: SourceRow, year: string): Promise<NewEv
       url.searchParams.set('maxResults', '250');
       if (pageToken) url.searchParams.set('pageToken', pageToken);
 
-      const res = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
+      const res = await fetch(url, {
+        headers: { authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
+      });
       if (!res.ok) throw new Error(`일정을 못 받았습니다 (${res.status})`);
       const json = (await res.json()) as { items?: GoogleEvent[]; nextPageToken?: string };
       events.push(...(json.items ?? []));
@@ -544,7 +564,7 @@ async function syncNaver(
  * 트랜잭션이 끝난 뒤 한 트랜잭션에서 - 받는 사람마다 여러 소스의 새 일정을 한 알림으로 묶어야 해서다.
  * `key`는 이 동기화를 가르는 값이다(틱은 그 시간 칸이라 컨테이너가 둘이어도 한 번). 화면·새로고침은
  * 응답 뒤에 보내고(`dispatchAfter`), 틱은 `dispatch: false`로 부르고 자기 발송 경로가 줍는다.
- * 알림이 실패해도 동기화는 성공이다.
+ * 알림이 실패해도 동기화는 성공이다. 알림 키가 없으면 줄을 넣지 않는다.
  */
 export async function syncAll(
   sources: SourceRow[],
@@ -557,7 +577,8 @@ export async function syncAll(
     const events = await syncSource(s, year);
     if (events.length > 0) found.push({ sourceId: s.id, events });
   }
-  if (found.length === 0) return [];
+  // 알림 키가 없으면(로컬·CI) 보내지도 못할 pending을 쌓지 않는다. 동기화는 이미 끝났다
+  if (found.length === 0 || !vapid()) return [];
   let ids: number[] = [];
   try {
     ids = await transaction((tx) => enqueueScheduleNotices(tx, found, opts.key ?? `at${Date.now()}`));

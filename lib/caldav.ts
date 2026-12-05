@@ -39,6 +39,9 @@ function authHeader(a: CalDavAuth): string {
   return 'Basic ' + Buffer.from(`${a.id}:${a.password}`).toString('base64');
 }
 
+/** 요청 하나의 시간 제한. 1분 틱이 매시 가져오므로 응답 없는 서버가 틱을 붙잡지 않게 */
+export const CALDAV_TIMEOUT_MS = 10_000;
+
 async function dav(
   url: string,
   method: 'PROPFIND' | 'REPORT',
@@ -55,6 +58,7 @@ async function dav(
       'content-type': 'application/xml; charset=utf-8',
     },
     body,
+    signal: AbortSignal.timeout(CALDAV_TIMEOUT_MS),
   });
   if (res.status === 401) {
     throw new Error('아이디나 앱 비밀번호가 맞지 않습니다');
