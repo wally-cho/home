@@ -32,6 +32,7 @@ import {
   unsaveItemRow,
 } from './reading/writes';
 import { kindByKey } from './notify/kinds';
+import { dispatchAfter } from './notify/after';
 import { deviceCount, sendToPerson, vapid } from './notify/push';
 import { removePushSubscription, upsertPushSubscription, writeNotifyPref } from './notify/writes';
 import {
@@ -60,6 +61,7 @@ import {
   restoreItemRow,
   writeAreaPrefs,
   deleteOverride,
+  enqueueEntryNotice,
   removeMethod,
   reorder,
   setEntryDeleted,
@@ -155,8 +157,13 @@ export async function addEntry(input: {
   const who = await requireUser();
   return run(async () => {
     const e = parseEntryInput(input);
-    const id = await writeEntry(db, who, e);
+    // 기록과 상대에게 갈 알림 줄을 한 트랜잭션에. 보내기는 커밋 뒤(실패해도 기록은 남는다)
+    const { id, notices } = await transaction(async (tx) => {
+      const id = await writeEntry(tx, who, e);
+      return { id, notices: await enqueueEntryNotice(tx, who, id, e) };
+    });
     refresh();
+    dispatchAfter(notices);
     // 방금 넣은 줄의 5초 되돌리기가 이 id로 deleteEntry를 부른다
     return { id };
   });
@@ -454,7 +461,7 @@ export async function renameCalendar(id: number, owner: string) {
  * 그때는 무엇을 잘못 넣었는지 기억나지 않는다.
  */
 export async function connectNaver(id: string, password: string, owner: string) {
-  await requireUser();
+  const who = await requireUser();
   return run(async () => {
     const account = parseText(id, 190, '아이디');
     const pw = parseText(password, 100, '앱 비밀번호');
@@ -473,7 +480,7 @@ export async function connectNaver(id: string, password: string, owner: string) 
 
     const credential = JSON.stringify({ id: account, password: pw });
     await transaction((tx) =>
-      upsertSource(tx, { provider: 'naver', account, owner: name, credential }),
+      upsertSource(tx, { provider: 'naver', account, owner: name, credential, by: who }),
     );
 
     refreshArea(SCHEDULE);

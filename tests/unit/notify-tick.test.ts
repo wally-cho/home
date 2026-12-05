@@ -20,10 +20,12 @@ const m = vi.hoisted(() => ({
   allowedIds: vi.fn(),
   prepare: vi.fn(),
   build: vi.fn(),
+  syncCalendarsOnTick: vi.fn(),
 }));
 
 vi.mock('@/lib/db', () => ({ db: { tag: 'pool' } }));
 vi.mock('@/lib/members', () => ({ allowedIds: m.allowedIds }));
+vi.mock('@/lib/calendar', () => ({ syncCalendarsOnTick: m.syncCalendarsOnTick }));
 vi.mock('@/lib/notify/outbox', () => ({
   closeStale: m.closeStale,
   hasKey: m.hasKey,
@@ -178,6 +180,20 @@ describe('runTick', () => {
     expect(await t.runTick(NOW)).toBe(0);
     expect(m.closeStale).not.toHaveBeenCalled();
     expect(m.prefsForKind).not.toHaveBeenCalled();
+  });
+
+  it('runs the hourly calendar sync first, even without VAPID keys, and keeps going when it throws', async () => {
+    m.vapid.mockReturnValue(null);
+    let t = await load();
+    await t.runTick(NOW);
+    expect(m.syncCalendarsOnTick).toHaveBeenCalledWith(NOW);
+
+    m.vapid.mockReturnValue({ publicKey: 'p', privateKey: 'k', subject: 'https://home.example.test' });
+    m.syncCalendarsOnTick.mockRejectedValueOnce(new Error('구글 장애'));
+    t = await load();
+    await t.runTick(NOW);
+    expect(m.closeStale).toHaveBeenCalled();
+    expect(m.dispatchPending).toHaveBeenCalled();
   });
 });
 

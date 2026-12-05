@@ -35,8 +35,8 @@ export default async function SchedulePage({
   const sources = await getSources();
   const cached = await screenData(ym, todayYmd, sources, hideBirthdays);
 
-  // 배치를 만들지 않는다. 화면을 열 때 24시간이 지났거나 채워둔 두 해 밖을 보고 있으면
-  // 그때 가져온다. 가져오는 동안 흰 화면을 두지 않는다 - 지금 있는 일정을 먼저 보내고
+  // 평소에는 틱이 매시 정각에 가져온다(lib/calendar.ts의 syncCalendarsOnTick). 화면을 열 때 24시간이
+  // 지났거나(틱이 없을 때의 폴백) 채워둔 두 해 밖을 보고 있으면 그때 가져온다. 가져오는 동안 흰 화면을 두지 않는다 - 지금 있는 일정을 먼저 보내고
   // (돌아가는 새로고침 아이콘과 함께) 다 가져오면 그 자리를 새 것으로 갈아끼운다
   const { year } = yearWindow(ym);
   if (!needsSync(sources, year)) return <ScheduleScreen {...cached} />;

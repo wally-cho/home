@@ -1,7 +1,12 @@
 import 'server-only';
 import { db, transaction, BOOK_ID, type Db } from './db';
-import { monthRange } from './month';
+import { dowOf, monthRange, today } from './month';
 import { fetchEvents, type CalDavAuth } from './caldav';
+import { allowedIds, memberRows } from './members';
+import { kindByKey } from './notify/kinds';
+import { enqueue } from './notify/outbox';
+import { prefsForKind } from './notify/prefs';
+import { dispatchAfter } from './notify/after';
 
 /**
  * 일정 영역. 부부 각자의 캘린더를 끌어와 한 곳에서 본다.
@@ -9,9 +14,10 @@ import { fetchEvents, type CalDavAuth } from './caldav';
  * **조회만 한다.** 여기서 만들거나 고치지 않는다. 원본은 각자의 구글·네이버에 있고
  * 이 파일이 하는 일은 그것을 그대로 비추는 것뿐이다.
  *
- * **배치를 만들지 않는다.** 크론을 새로 붙이는 대신 화면을 열 때 마지막 동기화가
- * 24시간을 넘었으면 그때 가져온다. 부부 둘이 하루에 한 번은 여는 화면이라 결과는
- * 같고 인프라가 늘지 않는다. 새로고침 버튼이 곧 '지금 당장' 경로다.
+ * **크론을 만들지 않는다.** 알림의 1분 틱(lib/notify/tick.ts)이 매시 정각에 연결된 소스를
+ * 가져온다(`syncCalendarsOnTick`, 사용자 결정 2026-12-05 - 상대가 넣은 일정을 알림으로 받으려면
+ * 화면을 열 때까지 기다릴 수 없다). 화면을 열 때 마지막 동기화가 24시간을 넘었으면 그때도
+ * 가져오고(틱이 꺼진 로컬·틱이 죽은 때의 폴백), 새로고침 버튼이 '지금 당장' 경로다.
  */
 
 export const SYNC_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -197,6 +203,11 @@ export interface NewEvent {
  * 여러 행 INSERT는 텍스트 프로토콜(`insertMany`)로 보낸다. 준비된 문장으로 보내면
  * 마지막 청크의 행 수마다 다른 SQL이 서버에 쌓인다. 같은 uid가 한 번에 두 번 올 수
  * 있어(네이버의 다중 VEVENT) `ON DUPLICATE KEY UPDATE`를 둔다.
+ *
+ * **새로 생긴 일정**(갈아끼우기 전에 없던 uid)을 돌려준다 - 새 일정 알림의 재료다. 소스 줄을 먼저
+ * 잠가 읽으므로 둘이 겹쳐 돌아도 같은 일정을 두 번 새것으로 세지 않는다. 돌려주지 않는 경우:
+ * 그 소스의 첫 동기화(전부 새것이다), 채운 해 창이 바뀐 동기화(창 밖에서 들어온 것이다),
+ * 오늘(KST)보다 앞선 일정(지난 일을 알릴 이유가 없다).
  */
 export async function replaceEvents(
   tx: Db,
@@ -204,7 +215,21 @@ export async function replaceEvents(
   events: NewEvent[],
   year: string,
   syncError: string | null,
-): Promise<void> {
+  todayYmd: string = today().ymd,
+): Promise<NewEvent[]> {
+  const src = await tx.queryOne<{ synced: number; synced_year: string | null }>(
+    `SELECT synced_at IS NOT NULL AS synced, synced_year FROM calendar_source WHERE id = ? FOR UPDATE`,
+    [sourceId],
+  );
+  const before =
+    src && Number(src.synced) === 1 && src.synced_year === year
+      ? new Set(
+          (await tx.query<{ uid: string }>(`SELECT uid FROM calendar_event WHERE source_id = ?`, [sourceId])).map(
+            (r) => r.uid,
+          ),
+        )
+      : null;
+
   await tx.execute(`DELETE FROM calendar_event WHERE source_id = ?`, [sourceId]);
 
   for (let i = 0; i < events.length; i += INSERT_CHUNK) {
@@ -235,6 +260,13 @@ export async function replaceEvents(
       WHERE id = ?`,
     [year, syncError, sourceId],
   );
+
+  if (!before) return [];
+  const fresh = new Map<string, NewEvent>();
+  for (const e of events) {
+    if (!before.has(e.uid) && e.starts_on >= todayYmd && !fresh.has(e.uid)) fresh.set(e.uid, e);
+  }
+  return [...fresh.values()];
 }
 
 /**
@@ -265,24 +297,33 @@ export async function disconnectSource(tx: Db, id: number): Promise<void> {
  */
 export async function upsertSource(
   tx: Db,
-  s: { provider: Provider; account: string | null; owner: string; credential: string },
+  s: {
+    provider: Provider;
+    account: string | null;
+    owner: string;
+    credential: string;
+    /** 연결한 사람(카카오 회원번호). 주인 구성원을 정할 때 쓴다(`ownerKakaoOf`) */
+    by?: string | null;
+  },
 ): Promise<number> {
   const existing = s.account
-    ? await tx.queryOne<{ id: number }>(
-        `SELECT id FROM calendar_source WHERE book_id = ? AND provider = ? AND account = ? FOR UPDATE`,
+    ? await tx.queryOne<{ id: number; owner: string }>(
+        `SELECT id, owner FROM calendar_source WHERE book_id = ? AND provider = ? AND account = ? FOR UPDATE`,
         [BOOK_ID, s.provider, s.account],
       )
-    : await tx.queryOne<{ id: number }>(
-        `SELECT id FROM calendar_source WHERE book_id = ? AND provider = ? AND owner = ? FOR UPDATE`,
+    : await tx.queryOne<{ id: number; owner: string }>(
+        `SELECT id, owner FROM calendar_source WHERE book_id = ? AND provider = ? AND owner = ? FOR UPDATE`,
         [BOOK_ID, s.provider, s.owner],
       );
+  const kakaoId = await ownerKakaoOf(tx, existing?.owner ?? s.owner, s.by ?? null);
 
   if (existing) {
     await tx.execute(
       `UPDATE calendar_source
-          SET credential = ?, account = ?, archived_at = NULL, sync_error = NULL, synced_at = NULL
+          SET credential = ?, account = ?, archived_at = NULL, sync_error = NULL, synced_at = NULL,
+              kakao_id = COALESCE(?, kakao_id)
         WHERE id = ?`,
-      [s.credential, s.account, existing.id],
+      [s.credential, s.account, kakaoId, existing.id],
     );
     return existing.id;
   }
@@ -293,11 +334,12 @@ export async function upsertSource(
   );
   const i = Number(n?.c ?? 0);
   const res = await tx.execute(
-    `INSERT INTO calendar_source (book_id, owner, provider, account, credential, color, sort_order)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO calendar_source (book_id, owner, kakao_id, provider, account, credential, color, sort_order)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       BOOK_ID,
       s.owner,
+      kakaoId,
       s.provider,
       s.account,
       s.credential,
@@ -306,6 +348,15 @@ export async function upsertSource(
     ],
   );
   return res.insertId;
+}
+
+/**
+ * 소스의 주인 구성원. 소스 이름(owner)과 같은 이름의 구성원이 있으면 그 사람, 없으면 연결한 사람.
+ * 이름이 먼저인 것은 한 사람이 상대의 네이버를 대신 연결하는 일이 있어서다(이름 칸에 상대 이름을 넣는다)
+ */
+async function ownerKakaoOf(tx: Db, owner: string, by: string | null): Promise<string | null> {
+  const named = (await memberRows(tx)).find((r) => r.name === owner);
+  return named?.kakao_id ?? by;
 }
 
 /* ── 구글에서 가져오기 ────────────────────────────────────── */
@@ -380,22 +431,19 @@ function toRow(g: GoogleEvent) {
  * 가져온 기간은 통째로 갈아끼운다. 조회 전용이라 병합할 이유가 없고, 원본에서
  * 지운 일정이 우리 쪽에 남는 것이 제일 나쁘다.
  */
-export async function syncSource(source: SourceRow, year: string) {
+export async function syncSource(source: SourceRow, year: string): Promise<NewEvent[]> {
   const row = await db.query<{ credential: string | null }>(
     `SELECT credential FROM calendar_source WHERE id = ? AND book_id = ?`,
     [source.id, BOOK_ID],
   );
   const refresh = row[0]?.credential;
-  if (!refresh) return;
+  if (!refresh) return [];
 
   const [from] = monthRange(`${year}-01`);
   const [, to] = monthRange(`${Number(year) + 1}-12`);
 
   try {
-    if (source.provider === 'naver') {
-      await syncNaver(source, refresh, from, to, year);
-      return;
-    }
+    if (source.provider === 'naver') return await syncNaver(source, refresh, from, to, year);
     const token = await accessTokenOf(refresh);
 
     const events: GoogleEvent[] = [];
@@ -432,7 +480,7 @@ export async function syncSource(source: SourceRow, year: string) {
       });
     }
     // 받아온 뒤에 트랜잭션을 연다. fetch 동안 커넥션을 붙잡지 않는다
-    await transaction((tx) => replaceEvents(tx, source.id, rows, year, null));
+    return await transaction((tx) => replaceEvents(tx, source.id, rows, year, null));
   } catch (err) {
     // 조용히 옛 일정을 보여주지 않는다. 화면에 그대로 띄운다.
     // 롤백된 뒤에 적어야 하므로 트랜잭션 밖의 한 문장이다
@@ -442,6 +490,7 @@ export async function syncSource(source: SourceRow, year: string) {
       source.id,
       BOOK_ID,
     ]);
+    return [];
   }
 }
 
@@ -459,7 +508,7 @@ async function syncNaver(
   from: string,
   to: string,
   year: string,
-) {
+): Promise<NewEvent[]> {
   const auth = JSON.parse(credential) as CalDavAuth;
   const { events, unexpanded } = await fetchEvents(auth, from, to);
 
@@ -469,7 +518,7 @@ async function syncNaver(
       ? `반복 일정 ${unexpanded}건은 못 펼쳤습니다 - 매년 같은 날 말고 다른 규칙입니다`
       : null;
 
-  await transaction((tx) =>
+  return transaction((tx) =>
     replaceEvents(
       tx,
       source.id,
@@ -488,9 +537,148 @@ async function syncNaver(
   );
 }
 
-/** 보는 해와 그다음 해를 가져온다. 어느 쪽으로 넘겨도 이미 들어 있다 */
-export async function syncAll(sources: SourceRow[], year: string) {
+/**
+ * 보는 해와 그다음 해를 가져온다. 어느 쪽으로 넘겨도 이미 들어 있다.
+ *
+ * 새로 생긴 일정이 있으면 받는 사람마다 알림 줄을 **하나** 넣는다(`enqueueScheduleNotices`). 소스마다 갈아끼운
+ * 트랜잭션이 끝난 뒤 한 트랜잭션에서 - 받는 사람마다 여러 소스의 새 일정을 한 알림으로 묶어야 해서다.
+ * `key`는 이 동기화를 가르는 값이다(틱은 그 시간 칸이라 컨테이너가 둘이어도 한 번). 화면·새로고침은
+ * 응답 뒤에 보내고(`dispatchAfter`), 틱은 `dispatch: false`로 부르고 자기 발송 경로가 줍는다.
+ * 알림이 실패해도 동기화는 성공이다.
+ */
+export async function syncAll(
+  sources: SourceRow[],
+  year: string,
+  opts: { key?: string; dispatch?: boolean } = {},
+): Promise<number[]> {
+  const found: { sourceId: number; events: NewEvent[] }[] = [];
   for (const s of sources) {
-    if (s.connected === 1) await syncSource(s, year);
+    if (s.connected !== 1) continue;
+    const events = await syncSource(s, year);
+    if (events.length > 0) found.push({ sourceId: s.id, events });
   }
+  if (found.length === 0) return [];
+  let ids: number[] = [];
+  try {
+    ids = await transaction((tx) => enqueueScheduleNotices(tx, found, opts.key ?? `at${Date.now()}`));
+  } catch (err) {
+    console.error('[calendar] 새 일정 알림을 넣지 못했습니다', err);
+  }
+  if (opts.dispatch !== false) dispatchAfter(ids);
+  return ids;
+}
+
+/* ── 새 일정 알림 ────────────────────────────────────────── */
+
+/**
+ * 새 일정 알림(`schedule.new`) 줄을 넣는다. 받는 사람 = 그 알림을 켠 구성원 중 **소스의 주인이 아닌**
+ * 사람. 주인은 `calendar_source.kakao_id`, 비어 있으면(030 전에 연결한 줄) 소스 이름과 같은 이름의
+ * 구성원이다. 둘 다 못 찾은 소스는 알리지 않는다 - 주인에게 자기 일정을 알리느니 안 보낸다.
+ * 받는 사람마다 하나만 넣는다(가장 가까운 일정 + 외 N건). 넣은 줄의 id들을 돌려준다.
+ */
+export async function enqueueScheduleNotices(
+  tx: Db,
+  found: { sourceId: number; events: NewEvent[] }[],
+  key: string,
+): Promise<number[]> {
+  const kind = kindByKey('schedule.new');
+  if (!kind) return [];
+  const to = (await prefsForKind(kind, allowedIds(), tx)).filter((p) => p.pref.enabled).map((p) => p.kakaoId);
+  if (to.length === 0) return [];
+  const members = await memberRows(tx);
+  const owned: { owner: string; ownerId: string; events: NewEvent[] }[] = [];
+  for (const f of found) {
+    const src = await tx.queryOne<{ owner: string; kakao_id: string | null }>(
+      `SELECT owner, kakao_id FROM calendar_source WHERE id = ? AND book_id = ?`,
+      [f.sourceId, BOOK_ID],
+    );
+    if (!src) continue;
+    const ownerId = src.kakao_id ?? members.find((r) => r.name === src.owner)?.kakao_id;
+    if (!ownerId) {
+      console.warn(`[calendar] 소스 ${f.sourceId}의 주인을 몰라 새 일정을 알리지 않습니다`);
+      continue;
+    }
+    owned.push({ owner: src.owner, ownerId, events: f.events });
+  }
+  const ids: number[] = [];
+  for (const kakaoId of to) {
+    const events = owned
+      .filter((o) => o.ownerId !== kakaoId)
+      .flatMap((o) => o.events.map((e) => ({ ...e, owner: o.owner })));
+    const notice = scheduleNotice(events);
+    if (!notice) continue;
+    const id = await enqueue(tx, {
+      kakaoId,
+      kind: kind.key,
+      dedupeKey: `${kind.key}:${kakaoId}:${key}`,
+      ...notice,
+    });
+    if (id !== null) ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * 알림 문구. 가장 가까운 일정(날짜, 같은 날이면 종일 먼저 그다음 시각 순)을 본문으로, 더 있으면 `외 N건`.
+ *   제목 `나래 새 일정`, 본문 `12/20 (토) 14:00 병원 외 2건`, 누르면 그 일정의 달
+ */
+export function scheduleNotice(
+  events: { owner: string; title: string; starts_on: string; starts_at: string | null }[],
+): { title: string; body: string; url: string } | null {
+  if (events.length === 0) return null;
+  const first = [...events].sort(
+    (a, b) =>
+      a.starts_on.localeCompare(b.starts_on) ||
+      (a.starts_at ?? '').localeCompare(b.starts_at ?? '') ||
+      a.title.localeCompare(b.title),
+  )[0];
+  const ym = first.starts_on.slice(0, 7);
+  const day = Number(first.starts_on.slice(8, 10));
+  const when = `${Number(first.starts_on.slice(5, 7))}/${day} (${dowOf(ym, day)}) ${
+    first.starts_at ? first.starts_at.slice(0, 5) : '종일'
+  }`;
+  const more = events.length > 1 ? ` 외 ${events.length - 1}건` : '';
+  return { title: `${first.owner} 새 일정`, body: `${when} ${first.title}${more}`, url: `/schedule?m=${ym}` };
+}
+
+/* ── 틱의 정시 동기화 ────────────────────────────────────── */
+
+/**
+ * 틱이 일정을 가져오는 시(KST). 지금은 매시 정각이다. 하루 한 번으로 바꾸려면 여기만 고친다(`[6]`이면 06시).
+ * 그 시간 안의 첫 틱이 가져온다 - 정각 틱이 늦었거나 건너뛰었으면 그 시간 안에서 한 번 메운다.
+ */
+export const CALENDAR_SYNC_HOURS: readonly number[] = Array.from({ length: 24 }, (_, h) => h);
+
+const KST_MS = 9 * 60 * 60 * 1000;
+
+/** 지금 들어 있는 동기화 칸('YYYY-MM-DDTHH', KST), 그 칸이 시작한 시각, KST 해. 가져올 시가 아니면 null */
+export function calendarSlot(now: Date): { key: string; startMs: number; year: string } | null {
+  const k = new Date(now.getTime() + KST_MS);
+  const hour = k.getUTCHours();
+  if (!CALENDAR_SYNC_HOURS.includes(hour)) return null;
+  const iso = k.toISOString();
+  return {
+    key: `${iso.slice(0, 10)}T${iso.slice(11, 13)}`,
+    startMs: Date.UTC(k.getUTCFullYear(), k.getUTCMonth(), k.getUTCDate(), hour) - KST_MS,
+    year: iso.slice(0, 4),
+  };
+}
+
+let lastSlot: string | null = null;
+
+/**
+ * 1분 틱의 일. 칸마다 한 번만 돈다 - 이 프로세스가 이 칸에 이미 돌았으면(실패했어도) 넘기고, 이 칸이
+ * 시작한 뒤에 이미 가져온 소스(화면이 가져왔거나 재시작 전에 가져온 것)는 빼고 가져온다. 보는 해는
+ * KST 이번 해다. 알림 키는 그 칸이라 컨테이너가 잠깐 둘이어도 사람마다 한 번이다.
+ * 실패한 소스를 매분 두드리지 않으려고 칸을 시도 전에 적는다.
+ */
+export async function syncCalendarsOnTick(now: Date = new Date()): Promise<void> {
+  const slot = calendarSlot(now);
+  if (!slot || slot.key === lastSlot) return;
+  lastSlot = slot.key;
+  const due = (await getSources()).filter(
+    (s) => s.connected === 1 && (!s.synced_at || new Date(s.synced_at + 'Z').getTime() < slot.startMs),
+  );
+  if (due.length === 0) return;
+  await syncAll(due, slot.year, { key: `tick${slot.key}`, dispatch: false });
 }

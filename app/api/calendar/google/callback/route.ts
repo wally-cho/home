@@ -87,7 +87,9 @@ export async function GET(request: Request) {
 
     // 계정으로 찾고, 계정을 못 읽었으면 이름으로 떨어진다(lib/calendar.ts의 upsertSource).
     // 받아온 뒤에 트랜잭션을 연다 - fetch 동안 커넥션을 붙잡지 않는다
-    await transaction((tx) => upsertSource(tx, { provider: 'google', account, owner, credential }));
+    await transaction((tx) =>
+      upsertSource(tx, { provider: 'google', account, owner, credential, by: session?.user?.kakaoId ?? null }),
+    );
   } catch (err) {
     console.warn('[calendar] 구글 연결 실패', err);
     return leave('fail');

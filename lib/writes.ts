@@ -1,6 +1,11 @@
 import 'server-only';
 import { BOOK_ID, type Db } from './db';
 import { InputError, type EntryInput, type GroupInput, type ItemInput } from './validate';
+import { allowedIds } from './members';
+import { won } from './money';
+import { kindByKey } from './notify/kinds';
+import { enqueue } from './notify/outbox';
+import { prefsForKind } from './notify/prefs';
 
 /**
  * 가계부 쓰기. DB 일만 한다 - 인증, 입력 검증, revalidatePath는 lib/actions.ts의 몫이다.
@@ -30,6 +35,61 @@ export async function updateEntryRow(tx: Db, e: EntryInput & { id: number }): Pr
       WHERE id = ? AND book_id = ? AND deleted_at IS NULL`,
     [e.amount, e.categoryId, e.methodId, e.occurredOn, e.memo, e.id, BOOK_ID],
   );
+}
+
+/**
+ * 새 기록을 상대에게 알린다(`wallet.entry`). `writeEntry`와 **같은 트랜잭션 안에서** 아웃박스 줄만 넣고
+ * 보내기는 커밋 뒤 `dispatchAfter`가 한다. 받는 사람(허용 목록에서 기록한 사람을 뺀 구성원) 중 그 알림을
+ * 켠 사람 앞으로만 넣는다 - 켜고 끄는 것은 받는 사람의 설정이다. 고치기·지우기·되돌리기에는 부르지 않는다.
+ * 넣은 줄의 id들을 돌려준다. 키가 기록 id라 같은 기록을 두 번 넣어도 사람마다 한 줄이다.
+ */
+export async function enqueueEntryNotice(
+  tx: Db,
+  who: string,
+  entryId: number,
+  e: EntryInput,
+): Promise<(number | null)[]> {
+  const kind = kindByKey('wallet.entry');
+  const others = allowedIds().filter((id) => id !== who);
+  if (!kind || others.length === 0) return [];
+  const to = (await prefsForKind(kind, others, tx)).filter((p) => p.pref.enabled).map((p) => p.kakaoId);
+  if (to.length === 0) return [];
+  const member = await tx.queryOne<{ name: string }>(
+    `SELECT name FROM member WHERE book_id = ? AND kakao_id = ?`,
+    [BOOK_ID, who],
+  );
+  const category = await tx.queryOne<{ name: string }>(
+    `SELECT name FROM category WHERE id = ? AND book_id = ?`,
+    [e.categoryId, BOOK_ID],
+  );
+  const body = entryNoticeBody(member?.name ?? '상대', category?.name ?? '기타', e.amount, e.memo);
+  const ids: (number | null)[] = [];
+  for (const kakaoId of to) {
+    ids.push(
+      await enqueue(tx, {
+        kakaoId,
+        kind: kind.key,
+        dedupeKey: `${kind.key}:${entryId}:${kakaoId}`,
+        title: kind.label,
+        body,
+        url: `${kind.url}?m=${e.occurredOn.slice(0, 7)}`,
+      }),
+    );
+  }
+  return ids;
+}
+
+const ENTRY_NOTICE_MEMO = 16;
+const ENTRY_NOTICE_MAX = 60;
+
+/** `가람 · 식비 8,500원 · 점심`. 카테고리는 `·` 앞만(기록 화면의 칩과 같다), 메모는 짧게, 전체도 자른다 */
+export function entryNoticeBody(name: string, category: string, amount: number, memo: string | null): string {
+  const clip = (s: string, n: number) => {
+    const c = [...s];
+    return c.length > n ? c.slice(0, n - 1).join('') + '…' : s;
+  };
+  const text = `${name} · ${category.split('·')[0]} ${won(amount)}원` + (memo ? ` · ${clip(memo, ENTRY_NOTICE_MEMO)}` : '');
+  return clip(text, ENTRY_NOTICE_MAX);
 }
 
 /** 삭제는 소프트 삭제다. 되돌리기가 되어야 하고, 상대가 지운 것도 복구해야 한다 */
