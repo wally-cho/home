@@ -10,7 +10,7 @@ import { vapid } from './push';
  *   → dispatchAfter(ids)
  *
  * `after`는 응답을 보낸 뒤 돌아 저장 체감 속도에 영향이 없고, 종료 때 남은 콜백을 끝내고 나간다.
- * 그래도 놓친 pending은 다음 틱이 줍는다(5분까지). 아직 사건형 종류는 없다 - 틀만 있다.
+ * 그래도 놓친 pending은 다음 틱이 줍는다(5분까지). 지금은 생활비 기록(`addEntry`)이 쓴다.
  */
 export function dispatchAfter(ids: (number | null)[]): void {
   const list = ids.filter((id): id is number => typeof id === 'number');

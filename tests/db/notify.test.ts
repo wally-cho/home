@@ -156,6 +156,7 @@ describeDb('notify prefs and state', () => {
       devices: 0,
       prefs: [
         { key: 'reading.digest', area: 'reading', label: '기사 볼 시간', type: 'daily', enabled: false, atMin: 480, days: 127 },
+        { key: 'wallet.entry', area: 'wallet', label: '생활비 기록', type: 'event', enabled: false, atMin: null, days: null },
       ],
     });
     unwrap(await A.saveNotifyPref('reading.digest', { enabled: true, atMin: 1320, days: 127 }));

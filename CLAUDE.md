@@ -652,7 +652,8 @@ docker run --rm -p 3101:3001 -e DATABASE_URL=… -e ORIGIN_VERIFY_SECRET=아무�
 
 - **플랫폼의 것이다.** 종류 표(`lib/notify/kinds.ts`, `lib/areas.ts`처럼 클라이언트도 읽는다)에 줄을 더하면
   설정 화면·틱·발송이 따라온다. `daily`(사람이 정한 시각에 하루 한 번)와 `event`(무슨 일이 생겼을 때) 둘.
-  지금은 `reading.digest`(`기사 볼 시간`, 꺼진 채로 시작하고 켜면 출근길 08:00 · 매일) 하나다. 새 daily 종류는 `lib/notify/builders.ts`에 빌더를 함께 등록한다.
+  지금은 `reading.digest`(`기사 볼 시간`, 꺼진 채로 시작하고 켜면 출근길 08:00 · 매일)와 사건형 `wallet.entry`
+  (`생활비 기록`, 꺼진 채로 시작) 둘이다. 새 daily 종류는 `lib/notify/builders.ts`에 빌더를 함께 등록한다.
   key는 바꾸지 않는다 - `notify_pref`·`notification`이 문자열로 들고 있다
 - **앱 안의 1분 틱이 "배치를 만들지 않는다"의 하나뿐인 예외다.** 정해진 시각의 알림은 누군가 그 시각에
   깨워야 하고, 일(구독·VAPID 키·DB)은 어차피 컨테이너 안에 있다. 호스트 크론·EventBridge·외부 크론은
@@ -672,7 +673,13 @@ docker run --rm -p 3101:3001 -e DATABASE_URL=… -e ORIGIN_VERIFY_SECRET=아무�
   않게). 기기가 없는 사람은 기록도 남기지 않는다 - 유예 안에 기기를 켜면 그날 것을 받는다
 - **사건형은 쓰는 트랜잭션 안에서 아웃박스 줄만 넣고(`enqueue`), 커밋 뒤 `after()`로 보낸다
   (`dispatchAfter`).** 롤백되면 알림도 사라지고 트랜잭션 안에서 fetch하지 않는다. 놓친 것은 다음 틱이
-  5분까지 줍는다. 지금은 틀만 있고 사건형 종류는 없다. 자기 행동은 자기에게 알리지 않는다
+  5분까지 줍는다. 자기 행동은 자기에게 알리지 않는다
+- **생활비를 새로 기록하면 상대에게 알린다**(`wallet.entry`, `lib/writes.ts`의 `enqueueEntryNotice`). `addEntry`가
+  기록과 같은 트랜잭션에서 **그 알림을 켠 상대 앞으로만** 줄을 넣는다 - 켜고 끄는 것은 받는 사람의 설정이고,
+  꺼진 사람 줄을 넣어 두면 보내지도 않을 pending이 쌓인다. 고치기·지우기·되돌리기는 알리지 않는다(새 소식이
+  아니다). 키는 `wallet.entry:<기록 id>:<받는 사람>`. 본문은 `가람 · 식비 8,500원 · 점심`, 누르면 그 달 기록 화면.
+  **사건형은 건마다 따로 띄운다**(tag = dedupe_key, Topic 없음) - 종류로 묶으면 연달아 넣은 두 건 중 앞의 것이
+  기기에서 갈아끼워진다. 5초 되돌리기로 지운 기록의 알림은 이미 나가 있다 - 받아들인다
 - **VAPID 키는 런타임 환경변수다**(`VAPID_PUBLIC_KEY`·`VAPID_PRIVATE_KEY`·`VAPID_SUBJECT`). **`NEXT_PUBLIC_`를
   쓰지 않는다** - 이미지는 SSM 없이 빌드되어 빌드 때 박히는 값은 비어 있다. 공개키는 서버 컴포넌트가
   `getNotifyState`로 읽어 클라이언트에 prop으로 넘긴다. subject는 `https://...`(꺾쇠·공백이 있으면 Apple이

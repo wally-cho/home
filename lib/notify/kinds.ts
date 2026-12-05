@@ -2,8 +2,8 @@
  * 알림 종류 표. `lib/areas.ts`처럼 표 하나에 줄을 더하면 설정 화면·틱·발송이 따라온다.
  *
  *   daily  사람이 정한 시각에 하루 한 번(1분 틱이 보낸다). 빌더가 0이면 보내지 않는다
- *   event  무슨 일이 생겼을 때(쓰는 트랜잭션 안에서 아웃박스에 넣고 커밋 뒤에 보낸다). 아직 줄이 없다 -
- *          나중에 `todo.assigned` 같은 것을 더한다. 자기 행동은 자기에게 알리지 않는다
+ *   event  무슨 일이 생겼을 때(쓰는 트랜잭션 안에서 아웃박스에 넣고 커밋 뒤에 보낸다). 자기 행동은
+ *          자기에게 알리지 않는다. 켜고 끄는 것은 받는 사람의 설정이다
  *
  * key는 바꾸지 않는다 - notify_pref·notification이 문자열로 들고 있다. 새 daily 종류는
  * lib/notify/builders.ts에 빌더를 함께 등록한다.
@@ -55,6 +55,16 @@ export const NOTIFY_KINDS: NotifyKind[] = [
     defaultDays: DAYS_EVERY,
     ttl: 4 * 60 * 60,
     url: '/reading',
+  },
+  {
+    // 상대가 생활비를 새로 기록했을 때(lib/writes.ts의 enqueueEntryNotice). 고치기·지우기는 알리지 않는다
+    key: 'wallet.entry',
+    area: 'wallet',
+    label: '생활비 기록',
+    type: 'event',
+    defaultOn: false,
+    ttl: 24 * 60 * 60,
+    url: '/wallet/log',
   },
 ];
 

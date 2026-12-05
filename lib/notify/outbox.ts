@@ -77,10 +77,12 @@ export async function finish(id: number, result: SendResult, d: Db = db): Promis
 /** 선점한 줄을 보내고 결과를 적는다 */
 export async function deliver(id: number, m: OutboxMessage, d: Db = db): Promise<SendResult> {
   const kind = kindByKey(m.kind);
+  // 사건형은 건마다 따로 띄운다 - 종류로 tag·topic을 묶으면 기록 두 건 중 앞의 것이 갈아끼워진다
+  const event = kind?.type === 'event';
   const result = await sendToPerson(
     m.kakaoId,
-    { title: m.title, body: m.body, url: m.url, tag: m.kind },
-    { ttl: kind?.ttl ?? 86_400, topic: topicOf(m.kind) },
+    { title: m.title, body: m.body, url: m.url, tag: event ? m.dedupeKey : m.kind },
+    { ttl: kind?.ttl ?? 86_400, ...(event ? {} : { topic: topicOf(m.kind) }) },
     d,
   );
   await finish(id, result, d);

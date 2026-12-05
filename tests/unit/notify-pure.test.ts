@@ -84,6 +84,16 @@ describe('notify kinds', () => {
       ['자기 전', 1320],
     ]);
   });
+
+  it('starts the wallet entry notice off as an event that opens the log', () => {
+    expect(kindByKey('wallet.entry')).toMatchObject({
+      label: '생활비 기록',
+      type: 'event',
+      area: 'wallet',
+      defaultOn: false,
+      url: '/wallet/log',
+    });
+  });
 });
 
 describe('vapid', () => {
