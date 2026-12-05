@@ -202,6 +202,81 @@ describeDb('schedule.new notice', () => {
     expect(await one(`SELECT kakao_id FROM calendar_source WHERE id = ?`, [a])).toEqual({ kakao_id: '222' });
     expect(await one(`SELECT kakao_id FROM calendar_source WHERE id = ?`, [b])).toEqual({ kakao_id: '111' });
   });
+
+  it('keeps the recorded owner when someone else reconnects, unless a member has the source’s name', async () => {
+    await members();
+    const { transaction } = await import('@/lib/db');
+    const connect = (account: string, owner: string, by: string) =>
+      transaction((tx) => C.upsertSource(tx, { provider: 'naver', account, owner, credential: 'c', by }));
+    const a = await connect('wife', '나래 회사', '222');
+    await connect('wife', '나래 회사', '111');
+    expect(await one(`SELECT kakao_id FROM calendar_source WHERE id = ?`, [a])).toEqual({ kakao_id: '222' });
+
+    // 이름이 맞는 구성원이 있으면 그 사람이 주인이다
+    const b = await connect('mine', '가람', '222');
+    await q(`UPDATE calendar_source SET kakao_id = '222' WHERE id = ?`, [b]);
+    await connect('mine', '아무개', '222');
+    expect(await one(`SELECT kakao_id FROM calendar_source WHERE id = ?`, [b])).toEqual({ kakao_id: '111' });
+  });
+
+  it('after a different year window, still announces new events in the years both windows cover', async () => {
+    await members();
+    await source();
+    await on('111');
+    const next = Number(YEAR) + 1;
+    // 누가 다음 해를 봐서 다음 해부터 두 해를 채웠다(첫 동기화라 조용하다)
+    serve(ev('x', `${next}-03-10`));
+    await C.syncAll(await sources(), String(next));
+    expect(await notifications()).toEqual([]);
+
+    // 정각 틱이 이번 해로 되돌린다. 겹치는 해(다음 해)의 새 일정만 새것이다
+    serve(ev('x', `${next}-03-10`), ev('y', `${next}-05-01`, null, '결혼식'), ev('z', `${YEAR}-12-31`));
+    await C.syncAll(await sources(), YEAR);
+    expect((await notifications()).map((n) => n.body)).toEqual([`${label(`${next}-05-01`)} 종일 결혼식`]);
+  });
+
+  it('syncs but queues nothing without VAPID keys', async () => {
+    vi.stubEnv('VAPID_PUBLIC_KEY', '');
+    await members();
+    const s = await source();
+    await on('111');
+    serve(ev('a', day(1)));
+    await C.syncAll(await sources(), YEAR);
+    serve(ev('a', day(1)), ev('b', day(2)));
+    expect(await C.syncAll(await sources(), YEAR)).toEqual([]);
+    expect(await notifications()).toEqual([]);
+    expect(await q(`SELECT uid FROM calendar_event WHERE source_id = ? ORDER BY uid`, [s])).toEqual([
+      { uid: 'a' },
+      { uid: 'b' },
+    ]);
+  });
+
+  it('gives up on a Google server that never answers and records the error instead of hanging', async () => {
+    vi.stubEnv('GOOGLE_CLIENT_ID', 'cid');
+    vi.stubEnv('GOOGLE_CLIENT_SECRET', 'secret');
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(20));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        (_url: string, init: RequestInit) =>
+          new Promise<Response>((_, reject) => {
+            const signal = init.signal as AbortSignal;
+            signal.addEventListener('abort', () => reject(new Error('응답이 없습니다')));
+          }),
+      ),
+    );
+    const s = await insert(
+      `INSERT INTO calendar_source (owner, kakao_id, provider, account, credential, color, sort_order)
+       VALUES ('나래', '222', 'google', 'g@x', 'refresh-token', '#2a5ba0', 0)`,
+    );
+    expect(await C.syncAll(await sources(), YEAR)).toEqual([]);
+    expect(timeout).toHaveBeenCalledWith(C.GOOGLE_TIMEOUT_MS);
+    expect(await one(`SELECT sync_error FROM calendar_source WHERE id = ?`, [s])).toEqual({
+      sync_error: '응답이 없습니다',
+    });
+    vi.unstubAllGlobals();
+  });
 });
 
 describeDb('hourly sync on the tick', () => {

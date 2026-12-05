@@ -13,6 +13,7 @@ import { deviceCount, vapid } from './push';
  * 앱 안의 1분 틱. **"배치를 만들지 않는다"의 하나뿐인 예외다** - 정해진 시각의 알림은 누군가 그 시각에
  * 깨워야 하고, 일(구독·키·DB)은 어차피 컨테이너 안에 있다. 크론·스케줄러 서비스를 늘리지 않는다.
  * 일은 둘이다 - 정해진 시각의 알림, 그리고 매시 정각의 일정 동기화(`syncCalendarsOnTick`, 2026-12-05).
+ * 일정 동기화는 알림 일 **뒤에** 돈다 - 바깥 요청(요청마다 10초 제한)이 정해진 시각의 알림을 늦추지 않게.
  *
  * 시작은 `instrumentation.ts`가 한다 - nodejs 런타임이고, 빌드 단계가 아니고, `NOTIFY_TICK === 'on'`
  * (배포 스크립트에만 있다 - 로컬 dev는 운영 DB를 보므로 로컬 틱이 운영 사용자에게 보내면 안 된다).
@@ -20,7 +21,7 @@ import { deviceCount, vapid } from './push';
  *   - 겹치지 않는다. 틱이 1분을 넘기면(피드가 느리면) 다음 틱은 건너뛴다
  *   - 컨테이너가 잠깐 둘이어도 dedupe_key가 한 번만 보내게 한다
  *   - 던지지 않는다. 오류는 로그에 남기고 다음 틱이 돈다
- *   - 키가 없으면(로컬·CI) 아무것도 안 한다
+ *   - 키가 없으면(로컬·CI) 알림 일은 아무것도 안 한다. 일정 동기화만 돈다(새 일정 알림 줄은 넣지 않는다)
  */
 
 let running = false;
@@ -28,13 +29,10 @@ let lastPruneYmd: string | null = null;
 
 /** 틱 한 번. 테스트가 시계를 넣어 부른다. 보낸 알림 수를 돌려준다 */
 export async function runTick(now: Date = new Date(), d: Db = db): Promise<number> {
-  // 일정 동기화는 알림 키와 상관없이 돈다. 넣은 새 일정 알림은 아래 dispatchPending이 이 틱에서 보낸다
-  try {
-    await syncCalendarsOnTick(now);
-  } catch (err) {
-    console.error('[notify] 일정 동기화 실패', err);
+  if (!vapid()) {
+    await syncCalendars(now);
+    return 0;
   }
-  if (!vapid()) return 0;
   let sent = 0;
   await closeStale(d);
   const people = allowedIds();
@@ -69,12 +67,24 @@ export async function runTick(now: Date = new Date(), d: Db = db): Promise<numbe
     }
   }
   sent += await dispatchPending(undefined, d);
+  // 알림 일 뒤에 - 바깥 요청이 정해진 시각의 알림을 늦추지 않게. 찾은 새 일정 알림은 바로 이어서 보낸다
+  await syncCalendars(now);
+  sent += await dispatchPending(undefined, d);
   const today = kstOf(now).ymd;
   if (lastPruneYmd !== today) {
     lastPruneYmd = today;
     await pruneNotifications(d);
   }
   return sent;
+}
+
+/** 매시 정각의 일정 동기화. 던지지 않는다 - 알림 일과 다음 틱을 막지 않는다 */
+async function syncCalendars(now: Date): Promise<void> {
+  try {
+    await syncCalendarsOnTick(now);
+  } catch (err) {
+    console.error('[notify] 일정 동기화 실패', err);
+  }
 }
 
 /** 겹침 막기를 씌운 틱 */
