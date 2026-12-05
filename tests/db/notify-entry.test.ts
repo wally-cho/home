@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { unwrap } from '@/lib/result';
 import { transaction } from '@/lib/db';
-import { enqueueEntryNotice } from '@/lib/writes';
+import { enqueueEntryNotice, entryNoticeBody } from '@/lib/writes';
 import { describeDb, idOf, one, q } from './helpers';
 
 /**
@@ -55,15 +55,18 @@ const as = (who: string) => m.currentUser.mockImplementation(async () => who);
 const endpoint = (who: string) => `https://fcm.googleapis.com/fcm/send/device-${who}`;
 
 async function member(who: string, name: string) {
-  await q(`INSERT INTO member (book_id, kakao_id, name, hue, sort_order) VALUES (1, ?, ?, 0, 10)`, [who, name]);
+  await q(`INSERT INTO member (book_id, kakao_id, name, hue, sort_order) VALUES (1, ?, ?, 0, 10)`, [
+    who,
+    name,
+  ]);
 }
 
 /** 그 사람이 알림을 켜고 기기 하나를 가진 상태 */
 async function entryOn(who: string, enabled = true) {
-  await q(`INSERT INTO notify_pref (book_id, kakao_id, kind, enabled) VALUES (1, ?, 'wallet.entry', ?)`, [
-    who,
-    enabled ? 1 : 0,
-  ]);
+  await q(
+    `INSERT INTO notify_pref (book_id, kakao_id, kind, enabled) VALUES (1, ?, 'wallet.entry', ?)`,
+    [who, enabled ? 1 : 0],
+  );
   await device(who);
 }
 
@@ -87,9 +90,15 @@ async function input(over: Partial<Parameters<typeof A.addEntry>[0]> = {}) {
 }
 
 const notifications = () =>
-  q<{ kakao_id: string; kind: string; status: string; title: string; body: string; url: string; dedupe_key: string }>(
-    `SELECT kakao_id, kind, status, title, body, url, dedupe_key FROM notification ORDER BY id`,
-  );
+  q<{
+    kakao_id: string;
+    kind: string;
+    status: string;
+    title: string;
+    body: string;
+    url: string;
+    dedupe_key: string;
+  }>(`SELECT kakao_id, kind, status, title, body, url, dedupe_key FROM notification ORDER BY id`);
 
 const runAfter = async () => {
   for (const t of m.afterTasks.splice(0)) await t();
@@ -107,7 +116,7 @@ describeDb('wallet.entry notice', () => {
         kind: 'wallet.entry',
         status: 'pending',
         title: '생활비 기록',
-        body: '가람 · 식비 8,500원 · 점심',
+        body: '가람 · 식비 8,500원 · 점심 · 79.2만 남음',
         url: '/wallet/log?m=2026-09',
         dedupe_key: `wallet.entry:${id}:222`,
       },
@@ -125,7 +134,10 @@ describeDb('wallet.entry notice', () => {
     ];
     expect(subscription.endpoint).toBe(endpoint('222'));
     // 건마다 따로 뜬다 - 앞의 기록 알림을 갈아끼우지 않는다
-    expect(JSON.parse(payload)).toMatchObject({ title: '생활비 기록', tag: `wallet.entry:${id}:222` });
+    expect(JSON.parse(payload)).toMatchObject({
+      title: '생활비 기록',
+      tag: `wallet.entry:${id}:222`,
+    });
     expect(opts.topic).toBeUndefined();
   });
 
@@ -170,7 +182,13 @@ describeDb('wallet.entry notice', () => {
 
   it('keeps one line per entry and person even if the same entry is queued again', async () => {
     await entryOn('222');
-    const e = { amount: 4_000, categoryId: await idOf('category', '식비'), methodId: null, occurredOn: '2026-09-07', memo: null };
+    const e = {
+      amount: 4_000,
+      categoryId: await idOf('category', '식비'),
+      methodId: null,
+      occurredOn: '2026-09-07',
+      memo: null,
+    };
     const first = await transaction((tx) => enqueueEntryNotice(tx, '111', 77, e));
     const again = await transaction((tx) => enqueueEntryNotice(tx, '111', 77, e));
     expect(first).toEqual([expect.any(Number)]);
@@ -186,19 +204,29 @@ describeDb('wallet.entry notice', () => {
     });
     const memo = '친구들이랑 저녁 먹고 2차로 카페까지 간 날';
     const { id } = unwrap(
-      await A.addEntry(await input({ amount: 12_000, categoryId: await idOf('category', '카페·간식'), memo })),
+      await A.addEntry(
+        await input({ amount: 12_000, categoryId: await idOf('category', '카페·간식'), memo }),
+      ),
     );
     await runAfter();
 
-    expect(Number((await one<{ n: number }>(`SELECT COUNT(*) AS n FROM entry WHERE id = ?`, [id])).n)).toBe(1);
+    expect(
+      Number((await one<{ n: number }>(`SELECT COUNT(*) AS n FROM entry WHERE id = ?`, [id])).n),
+    ).toBe(1);
     const [n] = await notifications();
     expect(n.status).toBe('failed');
-    expect(n.body).toBe('가람 · 카페 12,000원 · 친구들이랑 저녁 먹고 2차로…');
+    expect(n.body).toBe('가람 · 카페 12,000원 · 친구들이랑 저녁 먹고 2차로… · 78.8만 남음');
   });
 
   it('rolls the notice back with the entry', async () => {
     await entryOn('222');
-    const e = { amount: 4_000, categoryId: await idOf('category', '식비'), methodId: null, occurredOn: '2026-09-07', memo: null };
+    const e = {
+      amount: 4_000,
+      categoryId: await idOf('category', '식비'),
+      methodId: null,
+      occurredOn: '2026-09-07',
+      memo: null,
+    };
     await expect(
       transaction(async (tx) => {
         await enqueueEntryNotice(tx, '111', 78, e);
@@ -206,5 +234,16 @@ describeDb('wallet.entry notice', () => {
       }),
     ).rejects.toThrow('쓰기 실패');
     expect(await notifications()).toEqual([]);
+  });
+});
+
+describeDb('entryNoticeBody', () => {
+  it('ends with the remaining budget in the same words as the summary, never cut off', () => {
+    expect(entryNoticeBody('가람', '식비', 8500, null, -492_000)).toBe(
+      '가람 · 식비 8,500원 · 49.2만 넘음',
+    );
+    const long = entryNoticeBody('가람', '식비', 8500, '가'.repeat(40), 184_000);
+    expect(long.endsWith(' · 18.4만 남음')).toBe(true);
+    expect([...long].length).toBeLessThanOrEqual(60);
   });
 });

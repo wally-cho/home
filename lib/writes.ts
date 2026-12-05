@@ -2,7 +2,9 @@ import 'server-only';
 import { BOOK_ID, type Db } from './db';
 import { InputError, type EntryInput, type GroupInput, type ItemInput } from './validate';
 import { allowedIds } from './members';
-import { won } from './money';
+import { budgetState, won } from './money';
+import { getPlan, totalsOf } from './plan';
+import { monthRange } from './month';
 import { kindByKey } from './notify/kinds';
 import { enqueue } from './notify/outbox';
 import { prefsForKind } from './notify/prefs';
@@ -52,7 +54,9 @@ export async function enqueueEntryNotice(
   const kind = kindByKey('wallet.entry');
   const others = allowedIds().filter((id) => id !== who);
   if (!kind || others.length === 0) return [];
-  const to = (await prefsForKind(kind, others, tx)).filter((p) => p.pref.enabled).map((p) => p.kakaoId);
+  const to = (await prefsForKind(kind, others, tx))
+    .filter((p) => p.pref.enabled)
+    .map((p) => p.kakaoId);
   if (to.length === 0) return [];
   const member = await tx.queryOne<{ name: string }>(
     `SELECT name FROM member WHERE book_id = ? AND kakao_id = ?`,
@@ -62,7 +66,25 @@ export async function enqueueEntryNotice(
     `SELECT name FROM category WHERE id = ? AND book_id = ?`,
     [e.categoryId, BOOK_ID],
   );
-  const body = entryNoticeBody(member?.name ?? '상대', category?.name ?? '기타', e.amount, e.memo);
+  // 그 달의 남은 생활비. 같은 트랜잭션이라 방금 넣은 기록까지 센다 - 가계부 요약·허브와 같은 정의
+  // (그 달 전체 기록, 예산은 계획의 유동 그룹). 트랜잭션 안이지만 바깥 요청이 아니라 DB 읽기다
+  const ym = e.occurredOn.slice(0, 7);
+  const [groups, spent] = await Promise.all([
+    getPlan(ym, { db: tx }),
+    tx.queryOne<{ s: number | null }>(
+      `SELECT SUM(amount) AS s FROM entry
+        WHERE book_id = ? AND deleted_at IS NULL AND occurred_on BETWEEN ? AND ?`,
+      [BOOK_ID, ...monthRange(ym)],
+    ),
+  ]);
+  const left = totalsOf(groups).budget - Number(spent?.s ?? 0);
+  const body = entryNoticeBody(
+    member?.name ?? '상대',
+    category?.name ?? '기타',
+    e.amount,
+    e.memo,
+    left,
+  );
   const ids: (number | null)[] = [];
   for (const kakaoId of to) {
     ids.push(
@@ -82,14 +104,26 @@ export async function enqueueEntryNotice(
 const ENTRY_NOTICE_MEMO = 16;
 const ENTRY_NOTICE_MAX = 60;
 
-/** `가람 · 식비 8,500원 · 점심`. 카테고리는 `·` 앞만(기록 화면의 칩과 같다), 메모는 짧게, 전체도 자른다 */
-export function entryNoticeBody(name: string, category: string, amount: number, memo: string | null): string {
+/**
+ * `가람 · 식비 8,500원 · 점심 · 18.4만 남음`. 카테고리는 `·` 앞만(기록 화면의 칩과 같다), 메모는 짧게.
+ * 남은 생활비는 `budgetState`의 말(`18.4만 남음` / `49.2만 넘음`)이고 잘리지 않게 맨 뒤에 따로 붙인다
+ */
+export function entryNoticeBody(
+  name: string,
+  category: string,
+  amount: number,
+  memo: string | null,
+  left: number,
+): string {
   const clip = (s: string, n: number) => {
     const c = [...s];
     return c.length > n ? c.slice(0, n - 1).join('') + '…' : s;
   };
-  const text = `${name} · ${category.split('·')[0]} ${won(amount)}원` + (memo ? ` · ${clip(memo, ENTRY_NOTICE_MEMO)}` : '');
-  return clip(text, ENTRY_NOTICE_MAX);
+  const text =
+    `${name} · ${category.split('·')[0]} ${won(amount)}원` +
+    (memo ? ` · ${clip(memo, ENTRY_NOTICE_MEMO)}` : '');
+  const tail = ` · ${budgetState(left).text}`;
+  return clip(text, ENTRY_NOTICE_MAX - [...tail].length) + tail;
 }
 
 /** 삭제는 소프트 삭제다. 되돌리기가 되어야 하고, 상대가 지운 것도 복구해야 한다 */
